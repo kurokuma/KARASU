@@ -292,12 +292,34 @@ var (
 
 const maxIndicators = 500
 
+// findEach returns the first group of every match. The character after a value
+// may also be the one before the next, as in a list.
+func findEach(re *regexp.Regexp, s string) (out []string) {
+	for {
+		m := re.FindStringSubmatchIndex(s)
+		if m == nil {
+			return out
+		}
+		out = append(out, s[m[2]:m[3]])
+		s = s[m[3]:]
+	}
+}
+
+// endOfURL cuts text that only follows an address, as in "(see https://x/y):".
+func endOfURL(u string) string {
+	if i := strings.IndexByte(u, ')'); i >= 0 && !strings.Contains(u[:i], "(") {
+		u = u[:i]
+	}
+	return strings.TrimRight(u, ".,;:!'")
+}
+
 // extractStrings finds network indicators in ASCII and UTF-16 text. That a
 // string exists says nothing about whether the program ever contacts it.
 func extractStrings(b []byte) SampleStrings {
 	urls, ips, domains := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	scan := func(s string) {
 		for _, u := range urlText.FindAllString(s, -1) {
+			u = endOfURL(u)
 			if t, err := Normalize(u); err == nil {
 				urls[t.Value] = true
 				if kind, host := t.Host(); kind == KindIP && PublicIP(host) {
@@ -307,13 +329,16 @@ func extractStrings(b []byte) SampleStrings {
 				}
 			}
 		}
-		for _, m := range ipText.FindAllStringSubmatch(s, -1) {
-			if PublicIP(m[1]) {
-				ips[m[1]] = true
+		for _, v := range findEach(ipText, s) {
+			if PublicIP(v) && !strings.HasSuffix(v, ".0") { // a network or a version number
+				ips[v] = true
 			}
 		}
-		for _, m := range domainText.FindAllStringSubmatch(s, -1) {
-			if t, err := Normalize(m[1]); err == nil && t.Kind == KindDomain {
+		for _, v := range findEach(domainText, s) {
+			if last := v[strings.LastIndexByte(v, '.')+1:]; last != strings.ToLower(last) && v != strings.ToUpper(v) {
+				continue // a name in the program, such as os.dirEntry.Info
+			}
+			if t, err := Normalize(v); err == nil && t.Kind == KindDomain {
 				domains[t.Value] = true
 			}
 		}
@@ -352,7 +377,14 @@ func SampleRun(rep SampleReport) (Run, []byte) {
 	sort.Strings(keys)
 	for _, k := range keys {
 		b, _ := json.Marshal(rep.Metadata[k])
-		r.fact(1, "attribute", string(b), "sample_"+k, nil, rep.SHA256)
+		v := string(b)
+		if s, ok := rep.Metadata[k].(string); ok {
+			v = s
+		}
+		if v == "" || v == "null" || v == "[]" {
+			continue
+		}
+		r.fact(1, "attribute", v, "sample_"+k, nil, rep.SHA256)
 	}
 	line := 1
 	r.similarity(1, KindTLSH, rep.TLSH, "sample_tlsh", rep.SHA256)

@@ -3,7 +3,7 @@
 // uploaded binaries; it never executes them.
 //
 // The service is optional. Set ARTEX_GHIDRA_URL (for example
-// http://ghidra:9090) to enable it; ARTEX_GHIDRA_API_KEY adds a bearer token
+// http://ghidra:9090, or unix:///path/to/socket) to enable it; ARTEX_GHIDRA_API_KEY adds a bearer token
 // for deployments that put the sidecar behind an authenticating proxy. Without
 // a URL the agent tools report that the service is not configured.
 package ghidra
@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"io"
 	"mime/multipart"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -94,6 +95,15 @@ func New(baseURL, apiKey string) *Client {
 		apiKey:         strings.TrimSpace(apiKey),
 		maxUploadBytes: DefaultMaxUploadBytes,
 	}
+	transport := ghidraTransport()
+	if path, ok := strings.CutPrefix(trimmed, "unix://"); ok && strings.HasPrefix(path, "/") {
+		// The sidecar has no network at all and is reached over a socket.
+		c.baseURL, trimmed = "http://ghidra", "http://ghidra"
+		transport.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{Timeout: 10 * time.Second}).DialContext(ctx, "unix", path)
+		}
+		transport.DisableKeepAlives = true // clients are made per call
+	}
 	if trimmed != "" {
 		c.baseParsed, c.baseErr = parseBaseURL(trimmed)
 	}
@@ -103,7 +113,7 @@ func New(baseURL, apiKey string) *Client {
 	// redirects are refused so requests and bearer tokens never leave the
 	// configured sidecar origin.
 	c.http = &http.Client{
-		Transport: ghidraTransport(),
+		Transport: transport,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) >= 5 {
 				return errors.New("ghidra: stopped after 5 redirects")

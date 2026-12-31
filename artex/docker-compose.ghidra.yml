@@ -6,13 +6,10 @@
 services:
   artex:
     environment:
-      # Empty in .env falls back to the bundled sidecar. Point it at an external
-      # sidecar to keep this one unused (the container still starts, harmlessly).
-      ARTEX_GHIDRA_URL: ${ARTEX_GHIDRA_URL:-http://ghidra:9090}
+      # Empty in .env falls back to the bundled sidecar, reached over a socket that
+      # cti-analyzer passes on. Point it at an external sidecar to keep this one unused.
+      ARTEX_GHIDRA_URL: ${ARTEX_GHIDRA_URL:-unix:///run/artex-cti/ghidra.sock}
       ARTEX_GHIDRA_API_KEY: ${ARTEX_GHIDRA_API_KEY:-}
-    networks:
-      - default
-      - ghidra-internal
     depends_on:
       ghidra:
         condition: service_healthy
@@ -22,10 +19,14 @@ services:
     # The image is linux/amd64 only; on an arm64 host Docker Desktop runs it under
     # emulation, which is slow but works.
     image: biniamfd/ghidra-headless-rest:1.2.1@sha256:971591a3a8448d8ed969079b452306e806f36079c3ddd298f4a618d6e2f1442d
-    # No host port and attached ONLY to the internal network: the sidecar has no
-    # authentication of its own and no outbound internet egress.
-    networks:
-      - ghidra-internal
+    # No network at all: it lives in the empty network of cti-analyzer, which passes
+    # the socket in cti-run on to 127.0.0.1:9090. An internal network would not do,
+    # because ARTEX's recording proxy is reachable from there.
+    network_mode: "service:cti-analyzer"
+    depends_on:
+      cti-analyzer:
+        condition: service_healthy
+        restart: true
     volumes:
       - ghidra-data:/data/ghidra_projects
     # Read-only root filesystem with bounded tmpfs scratch dirs for Ghidra JVM/temp
@@ -51,10 +52,6 @@ services:
       # Uploads larger than this are refused by the sidecar, not truncated.
       MAX_UPLOAD_SIZE: "536870912"
     restart: unless-stopped
-
-networks:
-  ghidra-internal:
-    internal: true
 
 volumes:
   ghidra-data:

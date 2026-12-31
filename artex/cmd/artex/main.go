@@ -92,6 +92,13 @@ func main() {
 	// Started as the Bash shim or as an MCP drop command: drop the identity and exec
 	// the real program. It returns only for an ordinary start.
 	server.RunExecShimIfRequested(os.Args)
+	// Started as the analyzer of samples: a container without network, keys or database.
+	if len(os.Args) == 3 && os.Args[1] == server.CTIAnalyzerArg {
+		if err := server.RunCTIAnalyzer(os.Args[2]); err != nil {
+			log.Fatalf("cti analyzer: %v", err)
+		}
+		return
+	}
 	// Before any listener or child exists: keep the secrets out of /proc/<pid>/environ.
 	server.SealProcessEnv()
 	os.Exit(run())

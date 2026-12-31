@@ -532,7 +532,8 @@ FROM n JOIN cti.feeds f ON f.key=n.feed WHERE n<=$3 ORDER BY probe,n.feed,match,
 }
 
 // onePerHost lets one URL of a host look for the host. A source can name
-// hundreds of URLs of one shared host, and each would find the same entries.
+// hundreds of URLs of one shared host, and each would find the same entries. A
+// host that good programs name too says nothing: only the value itself counts.
 func onePerHost(list []probe, target string) {
 	slices.SortFunc(list, func(a, b probe) int {
 		if (a.Value == target) != (b.Value == target) {
@@ -545,6 +546,10 @@ func onePerHost(list []probe, target string) {
 	})
 	seen := map[string]bool{}
 	for i, a := range list {
+		if a.Host != "" && a.Value != target && isOrdinary(a.Host) {
+			list[i].Host = ""
+			continue
+		}
 		if a.Kind != KindURL || a.Host == "" {
 			continue
 		}

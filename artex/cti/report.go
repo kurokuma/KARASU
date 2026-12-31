@@ -38,7 +38,7 @@ var reportText = map[string][2]string{
 	"incomplete": {"外部照合が一部未完了", "External comparison incomplete"}, "measurement_only": {"実測のみ", "Measurement only"},
 	"changed": {"属性差分", "Attribute difference"}, "match": {"一致", "Match"}, "outside": {"時刻差あり", "Outside time window"},
 
-	Measurement: {"許可済み実測", "Approved measurement"}, SourceStatic: {"検体の静的解析", "Static sample analysis"}, SourceGhidra: {"Ghidra解析", "Ghidra analysis"}, SourceYARA: {"YARA照合", "YARA matching"}, SourceFeeds: {"手元のフィードとの照合", "Local feed comparison"},
+	Measurement: {"許可済み実測", "Approved measurement"}, SourceStatic: {"検体の静的解析", "Static sample analysis"}, SourceGhidra: {"Ghidra解析", "Ghidra analysis"}, SourceYARA: {"YARA照合", "YARA matching"}, SourceDownload: {"検体の取得", "Sample download"}, SourceFeeds: {"手元のフィードとの照合", "Local feed comparison"},
 	"attack": {"ATT&CK対応", "ATT&CK mapping"}, "attack_note": {"仮説に付けた技術。状態が「支持」でないものは確認済みではない。", "Techniques attached to hypotheses. Anything not marked as supported is unconfirmed."},
 	"unsupported_format": {"対応していない形式", "Unsupported format"}, "unsupported_archive": {"対応していない形式", "Unsupported format"},
 	"invalid_header": {"ファイルの構造を読めない", "The file structure cannot be read"}, "section_bounds": {"ファイルの構造を読めない", "The file structure cannot be read"}, "parser_error": {"ファイルの構造を読めない", "The file structure cannot be read"}, "invalid_archive": {"ファイルの構造を読めない", "The file structure cannot be read"}, "invalid_manifest": {"ファイルの構造を読めない", "The file structure cannot be read"}, "invalid_length": {"ファイルの構造を読めない", "The file structure cannot be read"}, "truncated": {"ファイルの構造を読めない", "The file structure cannot be read"},

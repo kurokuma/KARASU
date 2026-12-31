@@ -123,7 +123,18 @@ func (r *ctiRunner) getSettings(w http.ResponseWriter, req *http.Request) error 
 	if err != nil {
 		return err
 	}
-	writeJSON(w, 200, map[string]any{"sources": list, "censys_organization": org, "source_url": ctiSourceURL(), "ghidra": ghidra.FromEnv().Configured(),
+	abuse, _, err := r.s.m.pg.GetSetting(cti.SettingThreatFox)
+	if err != nil {
+		return err
+	}
+	analyzer := "local"
+	if r.isolated() {
+		analyzer = "down"
+		if up, _ := r.analyzerState(req.Context()); up {
+			analyzer = "isolated"
+		}
+	}
+	writeJSON(w, 200, map[string]any{"analyzer": analyzer, "sample_fetch": r.isolated() && abuse != "", "sources": list, "censys_organization": org, "source_url": ctiSourceURL(), "ghidra": ghidra.FromEnv().Configured(),
 		"llm": a != nil && a.Enabled && r.s.resolveChatAgent(&db.Conversation{AgentKey: agent.CTIAgentKey}) != nil, "default_budget": cti.DefaultBudget})
 	return nil
 }
@@ -222,6 +233,7 @@ type ctiCaseInput struct {
 	Budget       *cti.Budget `json:"budget"`
 	Analyze      bool        `json:"analyze"`
 	SharePrivate bool        `json:"share_private"`
+	FetchSample  bool        `json:"fetch_sample"`
 	Schedule     string      `json:"schedule"`
 	Parent       string      `json:"parent"`
 	Branch       string      `json:"branch"`
@@ -249,7 +261,10 @@ func (r *ctiRunner) createCase(w http.ResponseWriter, req *http.Request) error {
 	if err != nil {
 		return err
 	}
-	c := cti.Case{Question: in.Question, Target: t, Sources: in.Sources, Window: in.Window, Budget: cti.DefaultBudget, Analyze: in.Analyze,
+	if in.FetchSample && (t.Kind != cti.KindSHA256 || !r.isolated()) {
+		return cti.ErrInvalid
+	}
+	c := cti.Case{FetchSample: in.FetchSample, Question: in.Question, Target: t, Sources: in.Sources, Window: in.Window, Budget: cti.DefaultBudget, Analyze: in.Analyze,
 		SharePrivate: in.SharePrivate, Schedule: in.Schedule, Parent: in.Parent, Branch: in.Branch}
 	if in.Budget != nil {
 		c.Budget = *in.Budget
@@ -300,6 +315,7 @@ func (r *ctiRunner) patchCase(w http.ResponseWriter, req *http.Request) error {
 		Schedule     *string `json:"schedule"`
 		Analyze      *bool   `json:"analyze"`
 		SharePrivate *bool   `json:"share_private"`
+		FetchSample  *bool   `json:"fetch_sample"`
 	}
 	if err := ctiDecode(req, &in); err != nil {
 		return err
@@ -311,6 +327,12 @@ func (r *ctiRunner) patchCase(w http.ResponseWriter, req *http.Request) error {
 		}
 		if in.SharePrivate != nil {
 			c.SharePrivate = *in.SharePrivate
+		}
+		if in.FetchSample != nil {
+			if *in.FetchSample && (c.Target.Kind != cti.KindSHA256 || !r.isolated()) {
+				return cti.ErrInvalid
+			}
+			c.FetchSample = *in.FetchSample
 		}
 		if in.Schedule != nil {
 			if c.Status == cti.StatusCancelled && *in.Schedule != "off" {

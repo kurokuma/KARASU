@@ -54,13 +54,33 @@ func (b *limitedBuffer) Write(p []byte) (int, error) {
 // matchYARA runs the matching in a child process with the executor's identity
 // and none of the server's environment: the rules and the file come from
 // outside, and the parser is native code.
+// With an isolated analyzer the process runs there instead.
 func (r *ctiRunner) matchYARA(ctx context.Context, rules []cti.RuleFile, sample []byte) (rep cti.YARAReport, err error) {
-	python := yaraPython()
-	if python == "" {
-		return rep, errCTINoYARA
-	}
 	r.yara.Lock() // one at a time: a scan may need gigabytes
 	defer r.yara.Unlock()
+	in, out := cti.YARAInput(rules, sample), []byte(nil)
+	if r.isolated() {
+		ctx, cancel := context.WithTimeout(ctx, ctiYARATimeout+10*time.Second)
+		defer cancel()
+		out, err = r.ask(ctx, "POST", "/yara", in)
+	} else {
+		out, err = runYARA(ctx, in, r.s.execPriv)
+	}
+	if err != nil {
+		return rep, err
+	}
+	if err := json.Unmarshal(out, &rep); err != nil {
+		return rep, fmt.Errorf("yara: unreadable answer: %w", err)
+	}
+	rep.SHA256, rep.Ruleset = cti.Hash(sample), cti.Ruleset(rules)
+	return rep, nil
+}
+
+func runYARA(ctx context.Context, in []byte, priv ExecPrivilege) ([]byte, error) {
+	python := yaraPython()
+	if python == "" {
+		return nil, errCTINoYARA
+	}
 	ctx, cancel := context.WithTimeout(ctx, ctiYARATimeout)
 	defer cancel()
 	c := exec.CommandContext(ctx, python, "-I", "-c", cti.YARAScript)
@@ -71,26 +91,22 @@ func (r *ctiRunner) matchYARA(ctx context.Context, rules []cti.RuleFile, sample 
 			c.Env = append(c.Env, k+"="+v)
 		}
 	}
-	applyExecCredential(c, r.s.execPriv)
-	c.Stdin = bytes.NewReader(cti.YARAInput(rules, sample))
+	applyExecCredential(c, priv)
+	c.Stdin = bytes.NewReader(in)
 	out, fail := &limitedBuffer{max: ctiYARAOutput}, &limitedBuffer{max: 64 << 10}
 	c.Stdout, c.Stderr = out, fail
 	c.WaitDelay = 5 * time.Second
 	if err := c.Run(); err != nil {
 		if ctx.Err() != nil {
-			return rep, ctx.Err()
+			return nil, ctx.Err()
 		}
 		if strings.Contains(fail.String(), "No module named 'yara'") {
-			return rep, errCTINoYARA
+			return nil, errCTINoYARA
 		}
 		lines := strings.Split(strings.TrimSpace(fail.String()), "\n")
-		return rep, fmt.Errorf("yara: %w: %s", err, ctiCut(lines[len(lines)-1], 300))
+		return nil, fmt.Errorf("yara: %w: %s", err, ctiCut(lines[len(lines)-1], 300))
 	}
-	if err := json.Unmarshal(out.Bytes(), &rep); err != nil {
-		return rep, fmt.Errorf("yara: unreadable answer: %w", err)
-	}
-	rep.SHA256, rep.Ruleset = cti.Hash(sample), cti.Ruleset(rules)
-	return rep, nil
+	return out.Bytes(), nil
 }
 
 // yaraSample matches a sample unless that was done with the same rules before.
@@ -99,7 +115,7 @@ func (r *ctiRunner) yaraSample(ctx context.Context, c cti.Case, x cti.Sample, ru
 	if run, ok := cti.YARADone(runs, x.Hash, cti.Ruleset(rules)); ok {
 		return run.Reason, nil
 	}
-	if yaraPython() == "" {
+	if !r.yaraReady(ctx) {
 		return "yara_not_available", nil
 	}
 	raw, err := r.store.SampleBytes(ctx, x.Hash)
@@ -128,7 +144,7 @@ func (r *ctiRunner) yaraSample(ctx context.Context, c cti.Case, x cti.Sample, ru
 func (r *ctiRunner) listRules(w http.ResponseWriter, req *http.Request) error {
 	list, err := r.store.RuleFiles(req.Context())
 	if err == nil {
-		writeJSON(w, 200, map[string]any{"available": yaraPython() != "", "files": list})
+		writeJSON(w, 200, map[string]any{"available": r.yaraReady(req.Context()), "files": list})
 	}
 	return err
 }
@@ -144,7 +160,7 @@ func (r *ctiRunner) putRules(w http.ResponseWriter, req *http.Request) error {
 		return err
 	}
 	rep, err := r.matchYARA(req.Context(), []cti.RuleFile{v}, nil)
-	if errors.Is(err, errCTINoYARA) {
+	if errors.Is(err, errCTINoYARA) || errors.Is(err, errCTIAnalyzer) {
 		writeErr(w, 503, "YARA is not available on this server")
 		return nil
 	}

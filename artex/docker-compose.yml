@@ -51,6 +51,8 @@ services:
         condition: service_healthy
       artex-runner:
         condition: service_healthy
+      cti-analyzer:
+        condition: service_healthy
     networks:
       - default
       - runner-net
@@ -64,6 +66,8 @@ services:
       # value with / ? % @ : or a space still connects. ARTEX_PG_DSN, when set,
       # would override these and is responsible for its own escaping.
       ARTEX_PG_HOST: postgres
+      # Samples of the threat-intelligence module are only parsed in cti-analyzer.
+      ARTEX_CTI_ANALYZER: ${ARTEX_CTI_ANALYZER-/run/artex-cti/analyzer.sock}
       ARTEX_PG_PORT: "5432"
       ARTEX_PG_USER: ${POSTGRES_USER:-artex}
       ARTEX_PG_PASSWORD: ${POSTGRES_PASSWORD:?Please set POSTGRES_PASSWORD in .env}
@@ -124,6 +128,43 @@ services:
       # Mount skills/ from the project root into the container (overriding the image's built-in /app/skills);
       # skill changes require no image rebuild — the container reads the host copy.
       - ./skills:/app/skills
+      # Sockets of the sample analyzer; nothing else is shared with it.
+      - cti-run:/run/artex-cti:ro
+    logging: *default-logging
+    restart: unless-stopped
+
+  # Opens and parses malware samples (never runs them). It has no network at all,
+  # not even an internal one: from those, ARTEX's recording proxy could be used to
+  # get out. No keys, no database, no host directory; only sockets in cti-run.
+  cti-analyzer:
+    image: artex:local
+    pull_policy: never
+    entrypoint: ["/app/artex", "cti-analyzer", "/run/artex-cti"]
+    network_mode: none
+    user: "65534:65534"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - "no-new-privileges:true"
+    pids_limit: 128
+    mem_limit: 4g
+    memswap_limit: 4g
+    cpus: 2.0
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m
+    volumes:
+      - cti-run:/run/artex-cti
+      # The image declares these; a tmpfs keeps Docker from making volumes for them.
+      - type: tmpfs
+        target: /app/data
+      - type: tmpfs
+        target: /app/keys
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "--unix-socket", "/run/artex-cti/analyzer.sock", "http://analyzer/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
     logging: *default-logging
     restart: unless-stopped
 
@@ -226,3 +267,4 @@ networks:
 
 volumes:
   pgdata:
+  cti-run:

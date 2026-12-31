@@ -330,7 +330,8 @@ COPY --from=build /out/artex /app/artex
 COPY start.sh /app/start.sh
 RUN chmod 0711 /app \
     && chmod +x /app/artex /app/start.sh \
-    && mkdir -p -m 0700 /app/keys \
+    && mkdir -p -m 0700 /app/keys /run/artex-cti \
+    && chown 65534:65534 /run/artex-cti \
     && chmod 0711 /root
 # No setuid or setgid programs (su, passwd, mount, bbot's chrome_sandbox, ...): an
 # agent process runs as the executor and must not regain root through one, even

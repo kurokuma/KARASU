@@ -18,7 +18,7 @@ import { Diffs } from "./diffs";
 import { Evidence, EvidenceDialog } from "./evidence";
 import { Findings } from "./findings";
 import { Graph } from "./graph";
-import { Check, NewCase, ScheduleOptions } from "./new-case";
+import { Check, isSha256, NewCase, ScheduleOptions } from "./new-case";
 import { Report } from "./report";
 import { LoadError, Nothing, Refs, State, Time, useAction, ZoneSelect } from "./shared";
 
@@ -73,7 +73,11 @@ export function CaseView({
     );
   const spent = d.reason !== "time_budget" && d.spent_seconds < d.budget.minutes * 60;
   const tabs: [string, string, React.ReactNode][] = [
-    ["summary", tc("概要"), <Summary key="s" d={d} order={order} evidence={evidence} open={open} />],
+    [
+      "summary",
+      tc("概要"),
+      <Summary key="s" d={d} settings={settings} order={order} evidence={evidence} open={open} />,
+    ],
     ["diffs", tc("観測差分"), <Diffs key="d" d={d} order={order} open={evidence} />],
     ["graph", tc("関連図"), <Graph key="g" d={d} order={order} evidence={evidence} open={open} />],
     ["evidence", tc("証拠一覧"), <Evidence key="e" d={d} order={order} open={evidence} />],
@@ -131,11 +135,13 @@ export function CaseView({
 
 function Summary({
   d,
+  settings,
   order,
   evidence,
   open,
 }: {
   d: CaseDetail;
+  settings: CtiSettings;
   order: Map<string, number>;
   evidence: (run: string, line?: number) => void;
   open: (id: string) => void;
@@ -218,6 +224,15 @@ function Summary({
           >
             {tc("取り込んだファイルと検体の解析結果をLLMに渡し、そこにあった値を情報源へ照会してよい")}
           </Check>
+          {isSha256(d.target.value) && (
+            <Check
+              checked={d.fetch_sample ?? false}
+              disabled={busy || !settings.sample_fetch}
+              onChange={(v) => void run(() => cti.patch(d.id, { fetch_sample: v }), tc("次回の調査から反映します"))}
+            >
+              {tc("MalwareBazaarから検体を取得し、隔離環境で解析する")}
+            </Check>
+          )}
           <div className="flex items-center gap-2">
             {tc("定期再調査")}
             <NativeSelect

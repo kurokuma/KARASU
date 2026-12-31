@@ -24,7 +24,7 @@ type DraftRule struct {
 // name spaces, update servers.
 var ordinary = []string{"microsoft.com", "windows.com", "windowsupdate.com", "msftncsi.com", "w3.org", "xmlsoap.org", "openxmlformats.org", "adobe.com", "apache.org", "gnu.org",
 	"digicert.com", "verisign.com", "symantec.com", "symcb.com", "symcd.com", "thawte.com", "globalsign.com", "globalsign.net", "sectigo.com", "comodoca.com", "usertrust.com", "entrust.net", "godaddy.com", "letsencrypt.org", "lencr.org",
-	"google.com", "googleapis.com", "android.com", "github.com", "mozilla.org", "openssl.org", "python.org", "golang.org", "example.com", "apple.com"}
+	"google.com", "googleapis.com", "android.com", "github.com", "mozilla.org", "openssl.org", "python.org", "golang.org", "go.dev", "ziglang.org", "rust-lang.org", "example.com", "apple.com"}
 
 func isOrdinary(value string) bool {
 	host := value

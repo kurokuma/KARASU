@@ -45,7 +45,7 @@ func (r *ctiRunner) draftYARA(req *http.Request, d cti.Detail, o cti.ExportOptio
 	}
 	ctx := req.Context()
 	list, seen := []cti.DraftRule{}, []string{}
-	tried := yaraPython() != ""
+	tried := r.yaraReady(ctx)
 	exact, left := 0, 0
 	for _, x := range d.Samples {
 		if slices.Contains(seen, x.Hash) {
@@ -60,7 +60,10 @@ func (r *ctiRunner) draftYARA(req *http.Request, d cti.Detail, o cti.ExportOptio
 		if err != nil {
 			return nil, err
 		}
-		rule := cti.DraftYARA(d.ID, raw, cti.ImphashOf(d.Runs, x.Hash))
+		rule, err := r.draft(ctx, d.ID, raw, cti.ImphashOf(d.Runs, x.Hash))
+		if err != nil {
+			return nil, err
+		}
 		if rule.Exact {
 			exact++
 		}

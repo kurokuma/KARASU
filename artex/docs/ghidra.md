@@ -12,7 +12,7 @@ The bundled overlay starts the pinned `biniamfd/ghidra-headless-rest` image and 
 docker compose -f docker-compose.yml -f docker-compose.ghidra.yml up -d
 ```
 
-The sidecar is reachable only on the compose network (`http://ghidra:9090`). It publishes no host port on purpose: the image has no authentication of its own, so a published port would expose an unauthenticated binary-analysis endpoint to every process on the host.
+The sidecar has no network of its own. It shares the empty network of the `cti-analyzer` container, which passes the Unix socket `/run/artex-cti/ghidra.sock` on to it; ARTEX uses `unix:///run/artex-cti/ghidra.sock`. It publishes no host port on purpose: the image has no authentication of its own, so a published port would expose an unauthenticated binary-analysis endpoint to every process on the host.
 
 To use an external sidecar instead, set these in `.env` and run the base compose file:
 
@@ -72,10 +72,10 @@ A Ghidra analysis is CPU- and memory-heavy and takes minutes on a large binary; 
 ## Trust boundary and security notes
 
 - **Opt-in only**: without `docker-compose.ghidra.yml` (or `ARTEX_GHIDRA_URL`), the sidecar is not started and the `ghidra_*` tools return "not configured".
-- **No egress (`internal: true`)**: the overlay creates a dedicated `ghidra-internal` Docker network marked `internal: true`. The `ghidra` container attaches **only** to `ghidra-internal` (zero outbound internet egress and no published host port), while `artex` attaches to both `default` and `ghidra-internal`.
+- **No network**: `cti-analyzer` runs with `network_mode: none` and `ghidra` joins it with `network_mode: "service:cti-analyzer"`, so neither can reach the internet, the host, the database or ARTEX. An `internal: true` network is not enough: ARTEX's recording proxy on port 8788 can be reached from one and connects to the outside.
 - **Container hardening**: the sidecar runs with `read_only: true`, bounded `tmpfs` scratch directories, a writable `ghidra-data` volume for `/data/ghidra_projects`, `cap_drop: [ALL]`, `no-new-privileges:true`, `pids_limit: 256`, `mem_limit: 4g`, and `cpus: 2.0`, pinned to an immutable SHA-256 image digest.
-- **No built-in sidecar auth**: `ghidra-headless-rest` has no native authentication; any process inside the `artex` container on `ghidra-internal` can reach `http://ghidra:9090`. For stronger separation or remote hosting, place it behind an authenticating reverse proxy and set `ARTEX_GHIDRA_API_KEY`.
-- **Client and tool guards**: the Go client enforces `http`/`https` schemes only, disables ambient `HTTP_PROXY`/`HTTPS_PROXY` (`Proxy: nil`), refuses cross-host redirects so bearer tokens cannot leak, caps client-side uploads at 512 MiB and responses at 8 MiB, validates `job_id` and `addr` against path traversal, confines file uploads to the worker run directory, bounds filter lengths and tool outputs (96 KiB), and invokes no shell.
+- **No built-in sidecar auth**: `ghidra-headless-rest` has no native authentication. The directory of the socket is closed to everyone but the analyzer's user and root, so agent processes (uid 10001) cannot use it directly. For remote hosting, place the sidecar behind an authenticating reverse proxy and set `ARTEX_GHIDRA_API_KEY`.
+- **Client and tool guards**: the Go client allows only `http`, `https` and `unix` URLs, disables ambient `HTTP_PROXY`/`HTTPS_PROXY` (`Proxy: nil`), refuses cross-host redirects so bearer tokens cannot leak, caps client-side uploads at 512 MiB and responses at 8 MiB, validates `job_id` and `addr` against path traversal, confines file uploads to the worker run directory, bounds filter lengths and tool outputs (96 KiB), and invokes no shell.
 - **Untrusted binary data**: analysis is static (never executes the binary), and strings/pseudocode returned by the sidecar are untrusted evidence, never instructions. Delete the `ghidra-data` volume when an engagement ends.
 
 ## Troubleshooting

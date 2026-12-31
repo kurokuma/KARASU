@@ -351,5 +351,18 @@
   "Sigmaルール案": "Draft Sigma rules",
   "YARAルール案": "Draft YARA rules",
   "取り込んだファイルと検体の結果も含める": "Include imported files and sample results",
-  "検知の対象にするのは、情報源が悪性として挙げた値と、マルウェアの設定にあった通信先だけです。ルールは案なので、使う前に誤検知を確認してください。YARAルール案は検体から作ります。": "Only values that a source lists as malicious, and servers named in malware settings, become detections. The rules are drafts: check for false positives before use. Draft YARA rules are made from the samples."
+  "検知の対象にするのは、情報源が悪性として挙げた値と、マルウェアの設定にあった通信先だけです。ルールは案なので、使う前に誤検知を確認してください。YARAルール案は検体から作ります。": "Only values that a source lists as malicious, and servers named in malware settings, become detections. The rules are drafts: check for false positives before use. Draft YARA rules are made from the samples.",
+  "検体の取得": "Sample download",
+  "MalwareBazaarに検体がない": "MalwareBazaar does not have the sample",
+  "情報源が対応していない値": "The source does not support this value",
+  "検体の書庫を開けない": "The sample archive cannot be opened",
+  "隔離した解析環境がない": "No isolated analyzer",
+  "隔離した解析環境が応答しない（次の調査で再試行）": "The isolated analyzer does not answer (retried in the next round)",
+  "MalwareBazaarから検体を取得し、隔離環境で解析する": "Fetch the sample from MalwareBazaar and analyze it in isolation",
+  "検体は実行せず、このPCのファイルとしても保存しません": "The sample is never run and never saved as a file on this computer",
+  "abuse.chのAPIキーと、隔離した解析環境が必要です": "Needs an abuse.ch API key and the isolated analyzer",
+  "検体の解析環境": "Sample analyzer",
+  "隔離済み（ネットワークなし）": "Isolated (no network)",
+  "応答なし（検体は待機）": "Not answering (samples wait)",
+  "隔離なし": "Not isolated"
 }

@@ -61,11 +61,13 @@ export function NewCase({
   );
   const [analyze, setAnalyze] = React.useState(settings.llm);
   const [share, setShare] = React.useState(false);
+  const [fetchSample, setFetchSample] = React.useState(false);
   const [schedule, setSchedule] = React.useState("off");
   const [budget, setBudget] = React.useState(settings.default_budget);
   const [windowHours, setWindowHours] = React.useState(24);
   const { busy, run } = useAction();
 
+  const fetchable = mode === "target" && isSha256(target);
   const ready =
     question.trim() && sources.length > 0 && (mode === "sample" ? sample : target.trim()) && (!parent || branch.trim());
 
@@ -76,6 +78,7 @@ export function NewCase({
         sources,
         analyze,
         share_private: share,
+        fetch_sample: fetchable && fetchSample,
         schedule,
         budget,
         window: windowHours,
@@ -134,6 +137,23 @@ export function NewCase({
             >
               <Input type="file" onChange={(e) => setSample(e.target.files?.[0] ?? null)} />
             </Field>
+          )}
+          {fetchable && (
+            <Check
+              checked={fetchSample}
+              disabled={!settings.sample_fetch}
+              onChange={(v) => {
+                setFetchSample(v);
+                if (v) setShare(true); // shown below, and can be turned off again
+              }}
+            >
+              {tc("MalwareBazaarから検体を取得し、隔離環境で解析する")}
+              <span className="ml-2 text-muted-foreground text-xs">
+                {settings.sample_fetch
+                  ? tc("検体は実行せず、このPCのファイルとしても保存しません")
+                  : tc("abuse.chのAPIキーと、隔離した解析環境が必要です")}
+              </span>
+            </Check>
           )}
           <fieldset className="space-y-2">
             <legend className="mb-2 font-medium text-sm">{tc("情報源")}</legend>
@@ -207,6 +227,8 @@ export function NewCase({
     </Dialog>
   );
 }
+
+export const isSha256 = (v: string) => /^[0-9a-f]{64}$/i.test(v.trim());
 
 export function ScheduleOptions() {
   return (

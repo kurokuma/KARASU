@@ -135,7 +135,7 @@ func ctiToolError(err error) string {
 	case errors.Is(err, cti.ErrMissing):
 		return "not found in this case"
 	}
-	for _, known := range []error{errCTIBudget, errCTIScope, errCTIDepth, errCTIStop, errCTIQuota, errCTIPrivate, errCTIHuman, errCTIJapan, errCTILong, cti.ErrBroad} {
+	for _, known := range []error{errCTIBudget, errCTIScope, errCTIDepth, errCTIStop, errCTIQuota, errCTIPrivate, errCTIHuman, errCTIJapan, errCTILong, errCTITechnique, cti.ErrBroad} {
 		if errors.Is(err, known) {
 			return known.Error()
 		}
@@ -144,10 +144,11 @@ func ctiToolError(err error) string {
 }
 
 var (
-	errCTIPrivate = errors.New("the operator has not allowed imported files and sample results to be read by the model")
-	errCTIHuman   = errors.New("this version was recorded by a person; add a separate finding instead of replacing it")
-	errCTILong    = errors.New("the conclusion is longer than 1200 characters; answer the question first and leave lists of values to the findings")
-	errCTIJapan   = errors.New("japan findings can only be pending or held; a person decides them")
+	errCTIPrivate   = errors.New("the operator has not allowed imported files and sample results to be read by the model")
+	errCTIHuman     = errors.New("this version was recorded by a person; add a separate finding instead of replacing it")
+	errCTILong      = errors.New("the conclusion is longer than 1200 characters; answer the question first and leave lists of values to the findings")
+	errCTITechnique = errors.New("the conclusion names an ATT&CK technique that no current finding has; check it with cti_search_attack and put it on a finding, or leave the ID out")
+	errCTIJapan     = errors.New("japan findings can only be pending or held; a person decides them")
 )
 
 func ctiArgs[T any](in json.RawMessage) (v T, err error) {
@@ -238,6 +239,12 @@ func (s *Server) ctiTools() []actool.CoreTool {
 				}](in)
 				if err == nil && utf8.RuneCountInString(a.Summary) > ctiConclusionMax {
 					err = errCTILong
+				}
+				if err == nil {
+					var d cti.Detail
+					if d, err = c.r.store.Detail(ctx, c.id); err == nil && len(cti.UncheckedTechniques(a.Summary, d.Findings)) > 0 {
+						err = errCTITechnique
+					}
 				}
 				if err == nil {
 					err = c.r.store.Conclude(ctx, c.id, a.Summary, a.Refs)

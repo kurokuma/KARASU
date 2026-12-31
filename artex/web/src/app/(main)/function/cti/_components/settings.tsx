@@ -99,6 +99,12 @@ function RulesCard() {
   );
 }
 
+const analyzers = {
+  isolated: tc("隔離済み（ネットワークなし）"),
+  down: tc("応答なし（検体は待機）"),
+  local: tc("隔離なし"),
+};
+
 export function SettingsPanel({ settings }: { settings: CtiSettings }) {
   const [keys, setKeys] = React.useState<Record<string, string>>({});
   const [org, setOrg] = React.useState(settings.censys_organization);
@@ -219,6 +225,12 @@ export function SettingsPanel({ settings }: { settings: CtiSettings }) {
             <Link className="ml-auto underline" href="/system/agents">
               {tc("Agent設定を開く")}
             </Link>
+          </div>
+          <div className="flex items-center gap-2">
+            {tc("検体の解析環境")}
+            <span className={settings.analyzer === "isolated" ? "" : "text-destructive"}>
+              {analyzers[settings.analyzer]}
+            </span>
           </div>
           <div className="flex items-center gap-2">
             Ghidra {state(settings.ghidra)}

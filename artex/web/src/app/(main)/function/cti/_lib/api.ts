@@ -21,6 +21,7 @@ export interface CtiCase {
   budget: Budget;
   analyze: boolean;
   share_private: boolean;
+  fetch_sample?: boolean;
   schedule: string;
   due_at?: string;
   round: number;
@@ -233,6 +234,8 @@ export interface CtiSettings {
   censys_organization: string;
   source_url: string;
   ghidra: boolean;
+  analyzer: "isolated" | "local" | "down";
+  sample_fetch: boolean;
   llm: boolean;
   default_budget: Budget;
 }

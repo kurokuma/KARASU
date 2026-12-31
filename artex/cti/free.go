@@ -115,6 +115,8 @@ func abuseOK(r *Run, v any) bool {
 	switch s := text(dig(v, "query_status")); {
 	case s == "ok":
 		return true
+	case s == "invalid_host" && strings.Contains(r.Query, ":"): // URLhaus knows no IPv6
+		r.Reason = "not_supported"
 	case strings.HasPrefix(s, "no_result"), strings.HasSuffix(s, "not_found"):
 		r.Reason = "no_record"
 	case strings.Contains(s, "auth"):

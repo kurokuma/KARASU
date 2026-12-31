@@ -36,6 +36,7 @@ type ctiRunner struct {
 	poll      time.Duration
 	pacer     cti.Pacer
 	yara      sync.Mutex
+	analyzer  string // socket of the isolated analyzer, "" without one
 	feedBusy  sync.Mutex
 	feedWake  chan struct{}
 
@@ -46,7 +47,7 @@ type ctiRunner struct {
 
 func (s *Server) startCTI() {
 	s.cti = &ctiRunner{s: s, store: cti.Store{DB: s.m.pg.DB}, running: map[string]context.CancelFunc{}, wake: make(chan struct{}, 1), feedWake: make(chan struct{}, 1),
-		transport: func() *cti.Client { return &cti.Client{} }, poll: 3 * time.Second}
+		transport: func() *cti.Client { return &cti.Client{} }, poll: 3 * time.Second, analyzer: ctiAnalyzerPath()}
 	if err := s.seedCTIAgent(); err != nil {
 		log.Printf("[cti] seed agent: %v", err)
 	}
@@ -490,6 +491,18 @@ func (r *ctiRunner) lookup(ctx context.Context, id, source, kind, value string) 
 	if err := r.reserve(ctx, id, cti.CallCost(source, kind)); err != nil {
 		return nil, err
 	}
+	fresh, raws, err := r.client(ctx, id, source).Lookup(ctx, source, kind, t.Value, key, org)
+	for i := range fresh { // keep what arrived even if the case is being stopped
+		fresh[i].Round, fresh[i].Depth = c.Round, depth
+		if _, e := r.add(context.WithoutCancel(ctx), id, fresh[i], raws[i]); e != nil {
+			return nil, e
+		}
+	}
+	return fresh, err
+}
+
+// client keeps the budget of the case and the limits of the source.
+func (r *ctiRunner) client(ctx context.Context, id, source string) *cti.Client {
 	client := r.transport()
 	client.Retry = func() bool { return r.reserve(ctx, id, 1) == nil }
 	rate, quotas := cti.Source(source).Limits(r.plan(source))
@@ -499,14 +512,7 @@ func (r *ctiRunner) lookup(ctx context.Context, id, source, kind, value string) 
 		}
 		return client.Wait(ctx, r.pacer.Delay(source, rate, time.Now()))
 	}
-	fresh, raws, err := client.Lookup(ctx, source, kind, t.Value, key, org)
-	for i := range fresh { // keep what arrived even if the case is being stopped
-		fresh[i].Round, fresh[i].Depth = c.Round, depth
-		if _, e := r.add(context.WithoutCancel(ctx), id, fresh[i], raws[i]); e != nil {
-			return nil, e
-		}
-	}
-	return fresh, err
+	return client
 }
 
 // plan is "paid" once the operator says so in the settings. Until then the
@@ -534,8 +540,15 @@ func (r *ctiRunner) add(ctx context.Context, id string, run cti.Run, raw []byte)
 // reader works in memory and Ghidra only disassembles.
 func (r *ctiRunner) samples(ctx context.Context, c cti.Case) (bool, error) {
 	list, err := r.store.Samples(ctx, c.ID)
-	if err != nil || len(list) == 0 {
-		return err == nil, err
+	if err != nil {
+		return false, err
+	}
+	ok, err := r.fetchSample(ctx, c, list)
+	if err != nil {
+		return false, err
+	}
+	if list, err = r.store.Samples(ctx, c.ID); err != nil || len(list) == 0 {
+		return ok && err == nil, err
 	}
 	rules, err := r.store.EnabledRules(ctx)
 	if err != nil {
@@ -545,7 +558,6 @@ func (r *ctiRunner) samples(ctx context.Context, c cti.Case) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	ok := true
 	for _, x := range list {
 		status, reasons, job := "done", []string{}, x.Job
 		if x.Status == "done" {
@@ -559,7 +571,18 @@ func (r *ctiRunner) samples(ctx context.Context, c cti.Case) (bool, error) {
 			if err != nil {
 				return false, err
 			}
-			rep := cti.InspectSample(x.Name, raw)
+			rep, err := r.inspect(ctx, x.Name, raw)
+			if err != nil {
+				if ctx.Err() != nil {
+					return false, ctx.Err()
+				}
+				log.Printf("[cti] case %s: %v", c.ID, err)
+				if err := r.store.SetSample(ctx, x.ID, "partial", "analyzer_unavailable", job); err != nil {
+					return false, err
+				}
+				ok = false
+				continue
+			}
 			run, b := cti.SampleRun(rep)
 			run.Round = c.Round
 			if !slices.ContainsFunc(runs, func(y cti.Run) bool { return y.Source == cti.SourceStatic && y.Hash == run.Hash }) {

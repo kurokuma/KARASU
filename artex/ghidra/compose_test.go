@@ -21,8 +21,7 @@ func TestComposeOverlayConfigHasInternalNetworkAndHardening(t *testing.T) {
 	}
 	text := string(raw)
 	for _, needle := range []string{
-		"internal: true",
-		"ghidra-internal:",
+		`network_mode: "service:cti-analyzer"`,
 		"read_only: true",
 		"cap_drop:",
 		"- ALL",
@@ -55,34 +54,42 @@ func TestComposeOverlayConfigHasInternalNetworkAndHardening(t *testing.T) {
 		t.Fatalf("docker compose config failed: %v\n%s", err, out)
 	}
 	var cfg struct {
-		Networks map[string]struct {
-			Internal bool `json:"internal"`
-		} `json:"networks"`
 		Services map[string]struct {
-			Networks    map[string]any  `json:"networks"`
-			Ports       []any           `json:"ports"`
-			ReadOnly    bool            `json:"read_only"`
-			CapDrop     []string        `json:"cap_drop"`
-			SecurityOpt []string        `json:"security_opt"`
-			PidsLimit   int64           `json:"pids_limit"`
-			MemLimit    json.RawMessage `json:"mem_limit"`
-			CPUs        json.RawMessage `json:"cpus"`
-			Tmpfs       []string        `json:"tmpfs"`
+			Networks    map[string]any `json:"networks"`
+			NetworkMode string         `json:"network_mode"`
+			Volumes     []struct {
+				Type, Source string
+			} `json:"volumes"`
+			Environment map[string]*string `json:"environment"`
+			Ports       []any              `json:"ports"`
+			ReadOnly    bool               `json:"read_only"`
+			CapDrop     []string           `json:"cap_drop"`
+			SecurityOpt []string           `json:"security_opt"`
+			PidsLimit   int64              `json:"pids_limit"`
+			MemLimit    json.RawMessage    `json:"mem_limit"`
+			CPUs        json.RawMessage    `json:"cpus"`
+			Tmpfs       []string           `json:"tmpfs"`
 		} `json:"services"`
 	}
 	if err := json.Unmarshal(out, &cfg); err != nil {
 		t.Fatalf("parse compose json: %v\n%s", err, out)
 	}
-	net, ok := cfg.Networks["ghidra-internal"]
-	if !ok || !net.Internal {
-		t.Fatalf("expected networks.ghidra-internal.internal=true, got %+v", cfg.Networks)
+	// The analyzer opens malware: no network at all, no keys and no host directory.
+	an := cfg.Services["cti-analyzer"]
+	if an.NetworkMode != "none" || len(an.Networks) != 0 || len(an.Ports) != 0 || len(an.Environment) != 0 || !an.ReadOnly || len(an.CapDrop) != 1 || an.CapDrop[0] != "ALL" {
+		t.Fatalf("cti-analyzer is not isolated: %+v", an)
+	}
+	for _, v := range an.Volumes {
+		if v.Type == "bind" || v.Type == "volume" && v.Source != "cti-run" {
+			t.Errorf("cti-analyzer must not mount %+v", v)
+		}
 	}
 	ghidraSvc, ok := cfg.Services["ghidra"]
 	if !ok {
 		t.Fatalf("missing ghidra service in rendered compose config")
 	}
-	if _, hasGhidraNet := ghidraSvc.Networks["ghidra-internal"]; len(ghidraSvc.Networks) != 1 || !hasGhidraNet {
-		t.Fatalf("ghidra service must attach ONLY to ghidra-internal (no egress), got %+v", ghidraSvc.Networks)
+	if ghidraSvc.NetworkMode != "service:cti-analyzer" || len(ghidraSvc.Networks) != 0 {
+		t.Fatalf("ghidra must share the empty network of cti-analyzer, got %q %+v", ghidraSvc.NetworkMode, ghidraSvc.Networks)
 	}
 	if len(ghidraSvc.Ports) != 0 {
 		t.Fatalf("ghidra service must expose no host ports, got %+v", ghidraSvc.Ports)

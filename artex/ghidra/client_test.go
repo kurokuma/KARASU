@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -291,5 +293,20 @@ func TestClient_ValidAddrRejectsTraversal(t *testing.T) {
 		if _, err := c.Xrefs(context.Background(), "job-1", bad); err == nil {
 			t.Errorf("Xrefs accepted bad addr %q", bad)
 		}
+	}
+}
+
+func TestClientUnixSocket(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "g.sock")
+	l, err := net.Listen("unix", path)
+	if err != nil {
+		t.Skip(err)
+	}
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(`{"path":"` + r.URL.Path + `"}`)) })}
+	go srv.Serve(l) //nolint:errcheck // ends with the test
+	defer srv.Close()
+	c := New("unix://"+path, "")
+	if b, err := c.Job(context.Background(), "abc"); !c.Configured() || err != nil || !strings.Contains(string(b), "abc") {
+		t.Fatalf("%s %v", b, err)
 	}
 }

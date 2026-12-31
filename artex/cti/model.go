@@ -41,6 +41,8 @@ const (
 	SourceStatic = "sample_static"
 	SourceGhidra = "sample_ghidra"
 	SourceYARA   = "sample_yara"
+	// SourceDownload records the fetch of a sample, not what it says.
+	SourceDownload = "sample_download"
 )
 
 const (
@@ -107,7 +109,9 @@ type Case struct {
 	Analyze bool `json:"analyze"`
 	// SharePrivate lets imported files and sample results reach the model and
 	// lets values found in them be looked up at the sources.
-	SharePrivate bool       `json:"share_private"`
+	SharePrivate bool `json:"share_private"`
+	// FetchSample gets the file behind a target hash from MalwareBazaar.
+	FetchSample  bool       `json:"fetch_sample,omitempty"`
 	Schedule     string     `json:"schedule"`
 	DueAt        *time.Time `json:"due_at,omitempty"`
 	Round        int        `json:"round"`

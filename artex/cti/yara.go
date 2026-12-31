@@ -112,6 +112,17 @@ func YARADone(runs []Run, sample, ruleset string) (Run, bool) {
 
 var attackID = regexp.MustCompile(`\b[Tt][0-9]{4}(?:\.[0-9]{3})?\b`)
 
+// UncheckedTechniques are the ATT&CK IDs in a text that no current finding has.
+func UncheckedTechniques(text string, findings []Finding) (out []string) {
+	for _, id := range attackID.FindAllString(text, -1) {
+		id = strings.ToUpper(id)
+		if !slices.Contains(out, id) && !slices.ContainsFunc(CurrentFindings(findings), func(f Finding) bool { return slices.Contains(f.Techniques, id) }) {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
 // YARARun turns the answer into evidence. A match says that the rule's
 // condition holds; what that means is up to the rule and the reader.
 func YARARun(rep YARAReport, name string) (Run, []byte) {
