@@ -11,7 +11,9 @@ Small changes connect it to the existing code: agent/chat.go, db/secrets.go,
 server/assembly.go, server/orchestration.go, server/server.go,
 web/src/navigation/sidebar/sidebar-items.ts, web/src/i18n/, web/scripts/,
 ghidra/client.go, docker-compose.yml, Dockerfile, .env.example, go.mod, go.sum, README.md,
-scripts/verify.sh and two links in docs/.
+scripts/verify.sh, .gitattributes and two links in docs/. Dependencies with known
+vulnerabilities were updated in web/, sandbox/rea/, skills/api-recon/scripts/ and
+deploy/helm/test/chartcheck/.
 Removed: .github/, .mailmap, CONTRIBUTING*.md, docker-compose.bench.yml,
 scripts/test-bot-context.sh and scripts/test-verify.sh.
 Added library: github.com/glaslos/tlsh v0.4.0 (Apache-2.0).
