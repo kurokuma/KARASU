@@ -1,55 +1,175 @@
 # KARASU
 
-[ARTEX](https://github.com/BaaRai/ARTEX) v0.7.2に脅威インテリジェンスのモジュールを加えたフォーク。本体は[artex](artex/)にある。画面、ログイン、データベース、LLM設定、AgentはARTEXのものをそのまま使う。
+[ARTEX](https://github.com/BaaRai/ARTEX) v0.7.2に、脅威インテリジェンスの機能を加えたフォーク。
 
-IP、ドメイン、URL、SHA-256、または検体ファイルを1つ入れると、次の処理が自動で進む。
+ARTEXは、自分のサーバーで動かすLLM駆動のペネトレーションテスト基盤である。KARASUはその画面、ログイン、データベース、LLM設定、Agentをそのまま使い、メニューに「脅威インテリジェンス」を追加する。IP、ドメイン、URL、SHA-256、または検体ファイルを1つ入れると、情報収集から検体解析、仮説の検証、報告書まで自動で進む。
 
-1. 選んだ情報源へ照会。有償契約がなくても、無料の情報源だけで最後まで進む
-2. 検体の静的解析、設定値の抽出、YARA照合。SHA-256だけを入れて、検体をMalwareBazaarから取得させることもできる。Ghidraをつないでいれば逆コンパイルも行う
+![仮説と反証の画面](docs/images/findings.png)
+
+- 有償の契約なしで最後まで動く。キー不要または無料の情報源と、手元での解析を優先する。
+- 結論と仮説には、根拠にした証拠の行番号が付く。押すと原本を開ける。
+- 分析するAgentと、反証を探すAgentを分けている。
+- 検体は実行しない。通信できない専用コンテナの中だけで調べる。
+
+目次: [機能](#脅威インテリジェンスの機能) · [1調査の費用](#1調査の費用) · [セットアップ](#セットアップ) · [設定](#設定) · [使い方](#使い方) · [外部への送信](#外部への送信) · [更新とバックアップ](#更新停止バックアップ)
+
+## 脅威インテリジェンスの機能
+
+1つの案件は、次の順に進む。
+
+1. 選んだ情報源へ照会
+2. 検体の静的解析、設定値の抽出、capaによる機能判定、YARA照合。SHA-256だけを入れて、検体をMalwareBazaarから取得させることもできる。Ghidraをつないでいれば逆コンパイルも行う
 3. 見つかった関連IPを、ポートとIOCの情報源へ照会
 4. 集まった値を、取込済みの公開フィードと照合
 5. 分析Agentが証拠を引用して仮説と結論を作成
 6. 検証Agentが別の会話で反証を探す
 7. 報告書を作成（Markdown、CSV、JSON）。STIX 2.1と、SigmaとYARAのルール案も書き出せる
 
-設計と未実装の範囲は[設計書](ARTEX_CTI_spec_ja.md)を参照。
+LLMを登録しない場合は5と6を行わず、観測結果だけの報告になる。設計と未実装の範囲は[設計書](ARTEX_CTI_spec_ja.md)を参照。
 
-## 起動
+画面の画像はすべて架空のデータで、LLMの応答も用意した固定文である。検体の比較には、Pythonに付属する正常なプログラムを使った。
 
-Docker Desktop（Linuxコンテナ）を使う。最初の1回だけ、`artex`の中に`.env`を作る。
+| 結論と進行状況 | 関連図 |
+|---|---|
+| ![概要](docs/images/summary.png) | ![関連図](docs/images/graph.png) |
+| 結論、根拠の証拠、使った照会数と時間を確認する | 証拠に現れたIP、ドメイン、URL、マルウェア名のつながりを見る |
+
+| 観測差分 | 検体の比較 |
+|---|---|
+| ![観測差分](docs/images/diffs.png) | ![検体の比較](docs/images/compare.png) |
+| 許可を得た実測と、外部情報源の記録の食い違いを調べる | 2つの検体の構造、文字列、機能の違いを調べる |
+
+| 調査候補 | 報告書 |
+|---|---|
+| ![調査候補](docs/images/hunt.png) | ![報告書](docs/images/report.png) |
+| 公開フィードから次に調べる候補を理由付きで選ぶ。LLMは使わない | 証拠番号付きの報告書を確認し、各形式で保存する |
+
+## 1調査の費用
+
+DeepSeekの`deepseek-flash`を使った場合、1調査のLLM費用はおよそ0.04〜0.15ドル。1ドル150円とすると6〜22円になる。
+
+| | 通常の時間帯 | 混雑時間帯 |
+|---|---|---|
+| 1調査の中央値 | 0.07ドル | 0.13ドル |
+| 6件の範囲 | 0.04〜0.07ドル | 0.07〜0.15ドル |
+
+- 2026年12月31日に実行した6件（検体5件、IP 1件）のトークン記録に、[公式の単価](https://api-docs.deepseek.com/quick_start/pricing)（2027年1月1日に確認）を掛けた計算値。請求額そのものではない。1件は一部未完了で終わった案件。ドメインとURLの案件は測っていない。
+- 1調査の中央値は、入力199万トークン（うちキャッシュ182万）、出力5.6万トークン。分析と検証の両方を含む。入力の約9割にキャッシュの安い単価が付くため、この金額に収まる。
+- 計算に使った単価は100万トークンあたり、通常の時間帯で入力0.15ドル、キャッシュ済みの入力0.003ドル、出力0.6ドル。混雑時間帯は2倍になる。
+- 混雑時間帯は、日本時間で平日の10時〜13時と15時〜19時（中国の祝日を除く）。
+- 「もう一度調査」と「分析の再現」は、そのたびに同じ程度かかる。定期再調査も、Agentに分析させる案件では回数分かかる。
+- 情報源への照会、検体の解析、調査候補の選定にLLMの費用はかからない。
+- 案件の「概要」に使用トークン数が出る。1案件の上限は、作成時の時間とAgentのターン数で決める。
+
+## セットアップ
+
+WindowsでもLinuxでも、DockerのLinuxコンテナとして動かす。違うのは、`.env`の作り方と、起動時に指定する構成ファイルだけである。
+
+| | Windows | Linux |
+|---|---|---|
+| 必要なもの | Docker Desktop（WSL 2）、Git | Docker Engine 24以上、Compose v2とbuildxのプラグイン、Git、OpenSSL |
+| 構成ファイル | `docker-compose.yml`と`docker-compose.desktop.yml` | `docker-compose.yml`だけ |
+| データの場所 | Dockerの名前付きボリューム | データベースは名前付きボリューム、ほかは`artex`の`data`、`keys`、`skills` |
+
+どちらも、ポート8787と8788が空いていること。本体のイメージは約5.4GBあり、ビルド中はさらに空き容量を使う。Ghidraのイメージは別に必要で、amd64用だけが配布されている。初回のビルドは数十分かかることがある。
+
+macOSのDocker Desktopでは、Windowsと同じ構成ファイルを使う（未確認）。
+
+### Windows（PowerShell）
 
 ```powershell
-cd artex
+git clone https://github.com/kurokuma/KARASU.git
 ```
+
+```powershell
+cd KARASU\artex
+```
+
+`.env`を作る。データベースのパスワードと内部用のトークンは自動で決まる。すでに`.env`がある場合は実行しない。
 
 ```powershell
 $a = [guid]::NewGuid().ToString('N'); $b = [guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N'); (Get-Content .env.example) -replace '^POSTGRES_PASSWORD=.*', "POSTGRES_PASSWORD=$a" -replace '^ARTEX_RUNNER_TOKEN=.*', "ARTEX_RUNNER_TOKEN=$b" | Set-Content -Encoding ascii .env
 ```
 
-ビルドして起動する。初回は数十分かかることがある。
+ビルドして起動する。
 
 ```powershell
 docker compose -f docker-compose.yml -f docker-compose.desktop.yml up -d --build
 ```
 
-[http://127.0.0.1:8787](http://127.0.0.1:8787)を開き、ログに出るセットアップトークンでパスワードを決める。
+セットアップトークンを表示する。何も出なければ、起動が終わるまで少し待ってからもう一度実行する。
 
 ```powershell
-docker compose -f docker-compose.yml -f docker-compose.desktop.yml logs artex | Select-String -Context 0,3 "setup token"
+docker compose -f docker-compose.yml -f docker-compose.desktop.yml logs artex | Select-String "setup token"
 ```
 
-初期状態ではこのPCからしか開けない。同じネットワークのほかの端末から開くには、`.env`の`ARTEX_BIND_ADDR`を`0.0.0.0`にして起動し直し、`http://<このPCのIPアドレス>:8787`を開く。通信は暗号化されないので、信頼できるネットワークだけで使い、ルーターでインターネットへ公開しない。
+`docker-compose.desktop.yml`を付けないと、起動時の隔離の検査に失敗して`artex`が再起動を繰り返す。以後の`docker compose`にも同じ`-f`を付ける。
 
-`.env`のパスワードはデータベースを最初に作るときに使われる。あとから書き換えてもデータベース側は変わらない。
+### Linux
+
+```bash
+git clone https://github.com/kurokuma/KARASU.git
+cd KARASU/artex
+```
+
+`.env`を作る。すでに`.env`がある場合は実行しない。
+
+```bash
+sed -e "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 24)/" \
+    -e "s/^ARTEX_RUNNER_TOKEN=.*/ARTEX_RUNNER_TOKEN=$(openssl rand -hex 32)/" \
+    .env.example > .env
+chmod 600 .env
+```
+
+ビルドして起動し、セットアップトークンを表示する。何も出なければ、少し待って最後の行をもう一度実行する。
+
+```bash
+docker compose up -d --build
+docker compose logs artex | grep -i "setup token"
+```
+
+- Fedora、RHEL、RockyなどSELinuxが有効な環境では、すべての`docker compose`に`-f docker-compose.yml -f docker-compose.selinux.yml`を付ける。
+- WSL 2の中で動かす場合は、`/mnt/c`などのWindows側ではなく、WSLのホームなどに取得する。
+- `docker`の実行に権限が足りない場合は、`sudo`を付ける。
+
+### 最初のログイン（共通）
+
+[http://127.0.0.1:8787](http://127.0.0.1:8787)を開き、セットアップトークンを入れてパスワードを決める。続けて[設定](#設定)へ進む。
+
+初期状態では、動かしているPCからしか開けない。同じネットワークのほかの端末から開くには、`.env`の`ARTEX_BIND_ADDR`を`0.0.0.0`にして起動し直し、`http://<動かしているPCのIPアドレス>:8787`を開く。通信は暗号化されないので、信頼できるネットワークだけで使い、ルーターでインターネットへ公開しない。離れたLinuxサーバーで動かす場合は、設定を変えずにSSHの転送で開ける。
+
+```bash
+ssh -L 8787:127.0.0.1:8787 user@server
+```
+
+`.env`のデータベースのパスワードは、データベースを最初に作るときに使われる。あとから書き換えてもデータベース側は変わらない。
+
+### ペネトレーションテスト機能も使う場合
+
+脅威インテリジェンスだけなら不要。ARTEX本体の「タスク」を使う場合は、作業用のイメージもビルドする。WindowsとLinuxで同じコマンドを使う。
+
+```
+docker compose --profile build-only build artex-worker artex-egress-proxy
+```
+
+本体の詳しい説明は[artex/README.md](artex/README.md)にある。そこで案内されている`ghcr.io`のイメージと配布済みバイナリは元のARTEXで、脅威インテリジェンスの機能は入っていない。
 
 ## 設定
 
-1. 「LLM」でモデルを登録する。登録しない場合、分析と検証を行わず観測結果だけの報告になる。
+1. 「LLM」でモデルを登録する。登録しない場合、分析と検証を行わず観測結果だけの報告になる。費用の目安は[1調査の費用](#1調査の費用)にある。
 2. 「脅威インテリジェンス」→「設定」で情報源のAPIキーを保存する。キーは暗号化して保存し、画面には戻さない。まずabuse.chの無料キーを1つ入れるとよい。残りは持っている場合だけでよい。
 3. Ghidraを使う場合は、起動時に構成ファイルを1つ追加する。
 
+Windows:
+
 ```powershell
 docker compose -f docker-compose.yml -f docker-compose.desktop.yml -f docker-compose.ghidra.yml up -d
+```
+
+Linux:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.ghidra.yml up -d
 ```
 
 ### 情報源
@@ -96,7 +216,7 @@ docker compose -f docker-compose.yml -f docker-compose.desktop.yml -f docker-com
 
 検体は実行しない。開いて調べる処理はすべて、専用のコンテナ`cti-analyzer`の中だけで行う。このコンテナにはネットワークがなく、APIキー、データベース、ホストのフォルダーも渡していない。本体とはUnixソケットだけでつながる。Ghidraも同じネットワークなしの区画で動く。`cti-analyzer`が止まっている間、検体は解析せずに待たせる。
 
-検体を取得させるには、新しい案件の対象にSHA-256を入れ、「MalwareBazaarから検体を取得し、隔離環境で解析する」を選ぶ。abuse.chの無料キーが必要。暗号化された書庫のまま受け取り、隔離したコンテナのメモリ上で開き、ハッシュを確かめてからDockerの中のデータベースに保存する。Windowsのファイルとしては保存しない。取得した検体は画面から取り出せない。
+検体を取得させるには、新しい案件の対象にSHA-256を入れ、「MalwareBazaarから検体を取得し、隔離環境で解析する」を選ぶ。abuse.chの無料キーが必要。暗号化された書庫のまま受け取り、隔離したコンテナのメモリ上で開き、ハッシュを確かめてからDockerの中のデータベースに保存する。ホストのファイルとしては保存しない。取得した検体は画面から取り出せない。
 
 Dockerを使わずに動かす場合は隔離されないため、検体の取得は使えない。
 
@@ -145,7 +265,7 @@ Dockerイメージにはyara-pythonが入っている。Dockerを使わずに動
 | 報告書 | プレビュー、共有用の伏せ字、書き出し（Markdown、CSV、JSON、STIX 2.1、Sigma、YARA） |
 | 設定 | APIキー、YARAルール、公開フィード、変化の通知、案件の保存期間、観測の許可、LLMとGhidraの接続状態 |
 
-APIキーなしで試すには、対象を`192.0.2.10`にして案件を作り、「証拠一覧」から[実測](examples/実測.csv)、[Shodan](examples/shodan.json)、[Censys](examples/censys.json)の架空データを取り込む。
+APIキーなしで試すには、対象に自分が管理するドメインを入れ、情報源にキー不要のurlscan.io、RDAP、crt.shを選ぶ。
 
 ### 次に調べる候補を選ぶ
 
@@ -199,11 +319,30 @@ APIキーなしで試すには、対象を`192.0.2.10`にして案件を作り�
 
 ## 更新、停止、バックアップ
 
+更新は、KARASUのフォルダーで`git pull`し、`artex`でビルドし直す。データベースの変更は起動時に自動で適用されるので、先にバックアップを取る。`artex/update.sh`は元のARTEXの構成向けで、KARASUでは`git pull`を行わない。
+
+Windows:
+
+```powershell
+git pull
+```
+
+```powershell
+docker compose -f docker-compose.yml -f docker-compose.desktop.yml up -d --build
+```
+
+Linux:
+
+```bash
+git pull
+docker compose up -d --build
+```
+
 停止は起動時と同じ`-f`の指定に`stop`を付ける。データは名前付きボリュームに残る。`down -v`はデータも消す。
 
 案件の画面の「削除」で、証拠、検体、仮説、会話をまとめて消せる。元に戻せない。「設定」の「案件の保存期間」を選ぶと、最後の更新から日数が過ぎた案件を自動で消す。初期値は「消さない」。定期再調査中の案件と「保存期間を過ぎても残す」を付けた案件は消さない。すでに取ったバックアップからは消えない。
 
-案件、証拠の原本、検体はすべてARTEXのPostgreSQLに入る。バックアップと復元は[artex/README.md](artex/README.md)の「Backups」に従う。検体の原本も含まれるので、保存先の扱いに注意する。暗号鍵は`keys`ボリュームにあり、失うと保存したAPIキーを読めなくなる。
+案件、証拠の原本、検体はすべてARTEXのPostgreSQLに入る。バックアップと復元は[artex/README.md](artex/README.md)の「Backups」に従う。検体の原本も含まれるので、保存先の扱いに注意する。暗号鍵はWindowsでは`keys`ボリューム、Linuxでは`artex/keys`にあり、失うと保存したAPIキーを読めなくなる。
 
 ## ライセンス
 

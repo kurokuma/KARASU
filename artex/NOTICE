@@ -10,7 +10,8 @@ Changed in December 2026: a threat-intelligence module was added.
 Small changes connect it to the existing code: agent/chat.go, db/secrets.go,
 server/assembly.go, server/orchestration.go, server/server.go,
 web/src/navigation/sidebar/sidebar-items.ts, web/src/i18n/, web/scripts/,
-ghidra/client.go, docker-compose.yml, Dockerfile, .env.example, go.mod, go.sum, README.md,
+ghidra/client.go, docker-compose.yml, Dockerfile, .env.example, go.mod, go.sum, README.md, INSTALL.md,
+docker-compose.selinux.yml,
 scripts/verify.sh, .gitattributes and two links in docs/. Dependencies with known
 vulnerabilities were updated in web/, sandbox/rea/, skills/api-recon/scripts/ and
 deploy/helm/test/chartcheck/.

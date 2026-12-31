@@ -49,9 +49,12 @@ justify it, and every autonomous action passes through scope rules, approval gat
 
 ## Quick start
 
+> **KARASU fork:** build from this checkout. The `ghcr.io/baarai` images and the release archives are the
+> original ARTEX and do not contain Threat Intelligence. Setup in Japanese for Windows and Linux: [README](../README.md).
+
 ```bash
-git clone https://github.com/BaaRai/ARTEX.git
-cd ARTEX
+git clone https://github.com/kurokuma/KARASU.git
+cd KARASU/artex
 cp .env.example .env            # set POSTGRES_PASSWORD, ARTEX_RUNNER_TOKEN (and optionally an LLM key)
 docker compose build artex artex-runner
 docker compose --profile build-only build artex-worker artex-egress-proxy
@@ -391,8 +394,8 @@ worker remains confined to the intent it claimed.
 ### Option 1: one-click install script (recommended)
 
 ```bash
-git clone https://github.com/BaaRai/ARTEX.git
-cd ARTEX
+git clone https://github.com/kurokuma/KARASU.git
+cd KARASU/artex
 ./install.sh
 ```
 
@@ -412,8 +415,8 @@ first-run claim), or keep loopback and use a reverse proxy or SSH tunnel.
 Build from a checkout with Docker Compose:
 
 ```bash
-git clone https://github.com/BaaRai/ARTEX.git
-cd ARTEX
+git clone https://github.com/kurokuma/KARASU.git
+cd KARASU/artex
 cp .env.example .env            # set POSTGRES_PASSWORD, optionally ANTHROPIC_API_KEY
 docker compose build artex artex-runner
 docker compose --profile build-only build artex-worker artex-egress-proxy

@@ -10,6 +10,9 @@ add it later in the UI.
 | Docker Compose | Docker Engine 24+ or Docker Desktop, Compose v2, buildx | You want to see and control every step |
 | Prebuilt binary or source build | Go 1.26, Node 22, an existing PostgreSQL, Linux started as root | You cannot run Docker or want a single binary |
 
+> **KARASU fork:** build from this checkout. The `ghcr.io/baarai` images and the release archives are the
+> original ARTEX and do not contain Threat Intelligence. Setup in Japanese for Windows and Linux: [README](../README.md).
+
 ## Requirements
 
 - Docker Engine with the Compose v2 plugin and the buildx plugin. Docker Desktop includes both.
@@ -29,8 +32,8 @@ add it later in the UI.
 ## Option 1: one-click script, recommended
 
 ```bash
-git clone https://github.com/BaaRai/ARTEX.git
-cd ARTEX
+git clone https://github.com/kurokuma/KARASU.git
+cd KARASU/artex
 ./install.sh
 ```
 
@@ -47,8 +50,8 @@ docker compose logs artex | grep "Setup token"
 ## Option 2: Docker Compose manual
 
 ```bash
-git clone https://github.com/BaaRai/ARTEX.git
-cd ARTEX
+git clone https://github.com/kurokuma/KARASU.git
+cd KARASU/artex
 cp .env.example .env            # set POSTGRES_PASSWORD, optionally an LLM key
 # set ARTEX_RUNNER_TOKEN too: Compose refuses to start while it is empty
 # (openssl rand -hex 32)

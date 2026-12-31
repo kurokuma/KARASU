@@ -355,6 +355,13 @@ func (r *ctiRunner) stages(ctx context.Context, c cti.Case) (string, error) {
 	gaps := slices.DeleteFunc(open, func(x string) bool {
 		return cti.OptionalSource(x) || answered && !r.ready(cti.Source(x))
 	})
+	late, err := r.store.Samples(ctx, c.ID)
+	if err != nil {
+		return "", halted(err)
+	}
+	if slices.ContainsFunc(late, func(x cti.Sample) bool { return x.Status == "queued" }) { // added after the sample stage
+		samplesOK = false
+	}
 	switch {
 	case outOfCalls.Load():
 		return "call_budget", nil
@@ -576,7 +583,8 @@ func (r *ctiRunner) samples(ctx context.Context, c cti.Case) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	for _, x := range list {
+	for i := 0; i < len(list); i++ {
+		x := list[i]
 		status, reasons, job, format := "done", []string{}, x.Job, cti.FormatOf(runs, x.Hash)
 		if x.Status == "done" {
 			for _, s := range strings.Split(x.Reason, ",") { // YARA and capa are asked again below
@@ -650,6 +658,17 @@ func (r *ctiRunner) samples(ctx context.Context, c cti.Case) (bool, error) {
 		}
 		if err := r.store.SetSample(ctx, x.ID, status, ctiReasons(reasons...), job); err != nil {
 			return false, err
+		}
+		if i == len(list)-1 { // a sample can arrive while the others are read
+			now, err := r.store.Samples(ctx, c.ID)
+			if err != nil {
+				return false, err
+			}
+			for _, y := range now {
+				if !slices.ContainsFunc(list, func(z cti.Sample) bool { return z.ID == y.ID }) {
+					list = append(list, y)
+				}
+			}
 		}
 	}
 	return ok, nil

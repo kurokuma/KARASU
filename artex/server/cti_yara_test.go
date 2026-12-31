@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -154,5 +155,34 @@ func TestCTIYARA(t *testing.T) {
 	}
 	if rep, err := e.cti.matchYARA(t.Context(), []cti.RuleFile{v}, []byte("data")); err != nil || len(rep.Matches) != 1 {
 		t.Fatalf("as executor: %+v %v", rep, err)
+	}
+}
+
+// A second file sent while the first one is read must not be left out of a
+// case that then calls itself complete.
+func TestCTISampleAddedWhileReading(t *testing.T) {
+	t.Setenv(envYARAPython, "/nonexistent/python")
+	e := newCTIServer(t, func(*http.Request) (int, string) { return 404, `{}` })
+	second := elfText(cti.NewID(), 30)
+	added := false
+	sidecar := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodPost && !added {
+			added = true
+			var id string
+			if err := e.cti.store.DB.QueryRow(`SELECT case_id FROM cti.samples ORDER BY created_at DESC LIMIT 1`).Scan(&id); err != nil {
+				t.Error(err)
+			}
+			if _, _, err := e.cti.store.AddSample(r.Context(), id, "second.bin", []byte(second)); err != nil {
+				t.Error(err)
+			}
+		}
+		w.WriteHeader(500)
+	}))
+	defer sidecar.Close()
+	t.Setenv("ARTEX_GHIDRA_URL", sidecar.URL)
+	d := e.sampleCase("first.bin", elfText(cti.NewID(), 30))
+	if len(d.Samples) != 2 || slices.ContainsFunc(d.Samples, func(x cti.Sample) bool { return x.Status == "queued" }) {
+		t.Fatalf("%s %+v", d.Reason, d.Samples)
 	}
 }
