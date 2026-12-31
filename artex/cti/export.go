@@ -124,7 +124,7 @@ func claims(d Detail, private bool) []claim {
 			return false
 		}
 		_, h := t.Host()
-		return h == host
+		return h == host || strings.HasSuffix(h, "."+host)
 	}
 	for _, r := range usable(d, private) {
 		family := map[int]string{} // ThreatFox names the family on the line of the value

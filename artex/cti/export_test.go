@@ -131,6 +131,7 @@ func TestSharedHostIsNotAClaim(t *testing.T) {
 		{Line: 1, Kind: KindURL, Value: target, Relation: "urlhaus_url"},
 		{Line: 2, Kind: KindURL, Value: "https://code-host.example/other/file.exe", Relation: "threatfox_ioc"},
 		{Line: 2, Kind: "malware", Value: "Other", Relation: "threatfox"},
+		{Line: 4, Kind: KindURL, Value: "https://api.code-host.example/x", Relation: "threatfox_ioc"},
 		{Line: 3, Kind: KindURL, Value: "https://elsewhere.example/c2", Relation: "config_c2_url", Detail: "Mine"}}
 	got, _ := stixOf(t, d, ExportOptions{TLP: "green"})
 	if n := names(got["indicator"]); !slices.Equal(n, []string{target, "https://elsewhere.example/c2"}) {
