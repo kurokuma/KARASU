@@ -1,9 +1,0 @@
-ip,transport,port,observed_at,result,service,original,translation_ja
-192.0.2.10,tcp,80,2026-12-30T01:20:00Z,responded,HTTP,,
-192.0.2.10,tcp,443,2026-12-30T01:20:00Z,responded,HTTPS,"测试服务
-第二行","テストサービス
-2行目"
-192.0.2.10,tcp,8080,2026-12-30T01:20:00Z,responded,,,
-192.0.2.10,tcp,8443,2026-12-30T01:20:00Z,responded,,,
-192.0.2.10,tcp,9000,2026-12-30T01:20:00Z,responded,,,
-192.0.2.10,tcp,9443,2026-12-30T01:20:00Z,responded,,,
