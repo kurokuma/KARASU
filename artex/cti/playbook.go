@@ -94,6 +94,8 @@ func DraftPlaybook(d Detail) (title, text string, err error) {
 			return "Ghidraでの逆コンパイル"
 		case SourceYARA:
 			return "登録済みYARAルールとの照合"
+		case SourceCapa:
+			return "capaでの機能の判定"
 		case SourceDownload:
 			return "MalwareBazaarからの検体の取得"
 		case SourceFeeds:
@@ -158,7 +160,7 @@ func scanPlaybook(rows *sql.Rows, p *Playbook) error {
 	return rows.Scan(&p.ID, &p.Previous, &p.Case, &p.Kind, &p.Status, &p.Title, &p.Body, &p.Author, &p.Created)
 }
 
-const playbookRows = `SELECT p.id::text,coalesce(p.previous::text,''),p.case_id::text,p.kind,p.status,p.title,p.body,p.author,p.created_at FROM cti.playbooks p `
+const playbookRows = `SELECT p.id::text,coalesce(p.previous::text,''),coalesce(p.case_id::text,''),p.kind,p.status,p.title,p.body,p.author,p.created_at FROM cti.playbooks p `
 
 // Playbooks lists the newest version of each.
 func (s Store) Playbooks(ctx context.Context) ([]Playbook, error) {
@@ -196,7 +198,7 @@ func (s Store) AddPlaybook(ctx context.Context, p Playbook) (Playbook, error) {
 	}
 	p.ID, p.Created = NewID(), time.Now().UTC()
 	err := s.tx(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO cti.playbooks(id,previous,case_id,kind,status,title,body,author) VALUES($1,NULLIF($2,'')::uuid,$3,$4,$5,$6,$7,$8)`,
+		_, err := tx.ExecContext(ctx, `INSERT INTO cti.playbooks(id,previous,case_id,kind,status,title,body,author) VALUES($1,NULLIF($2,'')::uuid,NULLIF($3,'')::uuid,$4,$5,$6,$7,$8)`,
 			p.ID, p.Previous, p.Case, p.Kind, p.Status, p.Title, p.Body, p.Author)
 		var pg *pgconn.PgError
 		if errors.As(err, &pg) && pg.Code == "23505" { // someone else changed it first
@@ -207,6 +209,9 @@ func (s Store) AddPlaybook(ctx context.Context, p Playbook) (Playbook, error) {
 		}
 		if err != nil {
 			return err
+		}
+		if p.Case == "" { // the case was deleted
+			return nil
 		}
 		return audit(ctx, tx, p.Case, "playbook", p.Status+" "+p.ID)
 	})

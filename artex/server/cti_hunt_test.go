@@ -166,7 +166,7 @@ func TestCTIPlaybook(t *testing.T) {
 	e.call("POST", "/api/cti/playbooks/"+p.ID, map[string]any{"status": "retired", "title": p.Title, "body": p.Body, "reviewer": "別人"}, 409)
 	k := e.create(with(v.ID))
 	e.wait(k.ID)
-	o, err := ctiSession{e.cti, k.ID, "analyze"}.overview(e.ctx)
+	o, err := ctiSession{r: e.cti, id: k.ID, phase: "analyze"}.overview(e.ctx)
 	if b, _ := json.Marshal(o); err != nil || !strings.Contains(string(b), "確認済み") {
 		t.Errorf("the agent does not see it: %v", err)
 	}

@@ -163,6 +163,23 @@ RUN set -eux; \
     test "$count" -gt 10000
 
 # ---------------------------------------------------------------- runtime ---
+# ------------------------------------------------------------- capa rules ---
+# Rules and library signatures of capa (Apache-2.0), used by the CTI module.
+# Neither is part of the Python package. Tags and commits are pinned as above.
+ARG CAPA_VERSION=v10.0.0
+ARG CAPA_COMMIT=85813ebc5b99ccdbe43147e46796d0bd6700f30a
+ARG CAPA_RULES_COMMIT=805f9eaccfb6a4e1ddffc809d71d1e2b5ccc15e5
+RUN set -eux; \
+    check() { commit="$(git -C "$1" rev-parse HEAD)"; if [ "$commit" != "$2" ]; then echo "$1 commit mismatch: want $2 got $commit" >&2; exit 1; fi; }; \
+    mkdir -p /opt/capa; \
+    git clone --quiet --depth 1 --branch "$CAPA_VERSION" https://github.com/mandiant/capa-rules /opt/capa/rules; \
+    check /opt/capa/rules "$CAPA_RULES_COMMIT"; \
+    git clone --quiet --depth 1 --branch "$CAPA_VERSION" --filter=blob:none --sparse https://github.com/mandiant/capa /tmp/capa; \
+    check /tmp/capa "$CAPA_COMMIT"; \
+    git -C /tmp/capa sparse-checkout set sigs; \
+    cp -r /tmp/capa/sigs /opt/capa/sigs; cp /tmp/capa/LICENSE.txt /opt/capa/LICENSE.txt; \
+    rm -rf /tmp/capa /opt/capa/rules/.git
+
 FROM python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64
 ARG TARGETARCH
 # Common tools: ripgrep / curl / vim, plus a set of recon staples (add/remove as needed).
@@ -323,6 +340,21 @@ RUN groupadd --gid 10001 artex-exec \
     && useradd --uid 10001 --gid 10001 --no-create-home --home-dir /app/data/exec-home \
        --shell /usr/sbin/nologin artex-exec
 # Binary compiled from source in the build stage above.
+# capa finds what a program can do without running it. server/cti_capa.go starts
+# it inside the cti-analyzer container only. The lock leaves out the parts for IDA
+# and other back ends; regenerate it together with CAPA_VERSION. The parsed rules
+# are cached here because that container cannot write to disk.
+COPY requirements-capa.lock /tmp/requirements-capa.lock
+COPY --from=tools /opt/capa /opt/capa
+RUN set -eux; \
+    python -m venv /opt/capa; \
+    /opt/capa/bin/pip install --no-cache-dir --no-deps --require-hashes -r /tmp/requirements-capa.lock; \
+    rm -f /tmp/requirements-capa.lock; \
+    mkdir -p /opt/capa/cache; \
+    XDG_CACHE_HOME=/opt/capa/cache /opt/capa/bin/python -I -m capa.main -j -q -s /opt/capa/sigs -r /opt/capa/rules /bin/true > /tmp/capa.json; \
+    python -c 'import json; d = json.load(open("/tmp/capa.json")); assert d["meta"]["version"].startswith("10.0.0"), d["meta"]["version"]'; \
+    rm -f /tmp/capa.json; ls -R /opt/capa/cache; chmod -R a+rX /opt/capa
+
 COPY --from=build /out/artex /app/artex
 # Daemon startup script: relaunches the process after a crash and forwards SIGTERM
 # to artex — docker stop only signals PID 1; without forwarding, artex never receives it,

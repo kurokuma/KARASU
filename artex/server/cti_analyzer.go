@@ -51,10 +51,11 @@ func ctiUnframe(b []byte, head any) ([]byte, error) {
 }
 
 func ctiAnalyzerHandler() http.Handler {
-	mux := http.NewServeMux()
-	var yara sync.Mutex
+	// Not an API of the server: only its own process reaches this socket.
+	routes := map[string]http.HandlerFunc{}
+	var heavy sync.Mutex // one at a time: a scan may need gigabytes
 	on := func(path string, f func(ctx context.Context, in []byte) (any, error)) {
-		mux.HandleFunc("POST "+path, func(w http.ResponseWriter, req *http.Request) {
+		routes["POST "+path] = func(w http.ResponseWriter, req *http.Request) {
 			in, err := io.ReadAll(http.MaxBytesReader(w, req.Body, ctiAnalyzerInput))
 			if err != nil {
 				http.Error(w, "input", http.StatusBadRequest)
@@ -72,11 +73,11 @@ func ctiAnalyzerHandler() http.Handler {
 			default:
 				writeJSON(w, 200, v)
 			}
-		})
+		}
 	}
-	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, 200, map[string]bool{"yara": yaraPython() != ""})
-	})
+	routes["GET /health"] = func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, 200, ctiAnalyzerState{YARA: yaraPython() != "", Capa: capaReady()})
+	}
 	on("/inspect", func(_ context.Context, in []byte) (any, error) {
 		var head struct{ Name string }
 		b, err := ctiUnframe(in, &head)
@@ -102,11 +103,31 @@ func ctiAnalyzerHandler() http.Handler {
 		return cti.DraftYARA(head.Case, b, head.Imphash), nil
 	})
 	on("/yara", func(ctx context.Context, in []byte) (any, error) {
-		yara.Lock() // one at a time: a scan may need gigabytes
-		defer yara.Unlock()
+		heavy.Lock()
+		defer heavy.Unlock()
 		return runYARA(ctx, in, ExecPrivilege{})
 	})
-	return mux
+	on("/clean", func(ctx context.Context, in []byte) (any, error) {
+		heavy.Lock()
+		defer heavy.Unlock()
+		return runClean(ctx, in, ExecPrivilege{})
+	})
+	on("/capa", func(ctx context.Context, in []byte) (any, error) {
+		b, err := ctiUnframe(in, &struct{}{})
+		if err != nil {
+			return nil, err
+		}
+		heavy.Lock()
+		defer heavy.Unlock()
+		return runCapa(ctx, b)
+	})
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if f := routes[req.Method+" "+req.URL.Path]; f != nil {
+			f(w, req)
+			return
+		}
+		http.NotFound(w, req)
+	})
 }
 
 // RunCTIAnalyzer serves until it is told to stop. dir is the directory of the
@@ -250,16 +271,24 @@ func (r *ctiRunner) yaraReady(ctx context.Context) bool {
 	if !r.isolated() {
 		return yaraPython() != ""
 	}
-	_, yara := r.analyzerState(ctx)
-	return yara
+	return r.analyzerState(ctx).YARA
 }
 
-func (r *ctiRunner) analyzerState(ctx context.Context) (up, yara bool) {
+type ctiAnalyzerState struct {
+	Up   bool `json:"-"`
+	YARA bool `json:"yara"`
+	Capa bool `json:"capa"`
+}
+
+func (r *ctiRunner) analyzerState(ctx context.Context) (v ctiAnalyzerState) {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	b, err := r.ask(ctx, "GET", "/health", nil)
-	var v struct{ YARA bool }
-	return err == nil, err == nil && json.Unmarshal(b, &v) == nil && v.YARA
+	if err != nil || json.Unmarshal(b, &v) != nil {
+		return ctiAnalyzerState{}
+	}
+	v.Up = true
+	return v
 }
 
 // fetchSample gets the file behind the case's hash. The archive is opened only
@@ -290,7 +319,7 @@ func (r *ctiRunner) download(ctx context.Context, c cti.Case) (size int, reason 
 	if !r.isolated() {
 		return 0, "isolation_required", nil
 	}
-	if up, _ := r.analyzerState(ctx); !up {
+	if !r.analyzerState(ctx).Up {
 		return 0, "analyzer_unavailable", nil
 	}
 	key, _, err := r.s.m.pg.GetSetting(cti.SettingThreatFox)

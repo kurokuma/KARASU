@@ -155,7 +155,9 @@ func CallCost(source, kind string) int {
 }
 
 // ImportSource reports whether a saved file of this source can be imported.
-func ImportSource(s string) bool { return s == Measurement || s == "shodan" || s == "censys" }
+func ImportSource(s string) bool {
+	return s == Measurement || s == "shodan" || s == "censys" || s == SourceSandbox
+}
 
 // Client performs the lookups. Transport is replaced only by tests.
 type Client struct {
@@ -528,6 +530,11 @@ func parseThreatFox(r *Run, v any) {
 
 // registered is the name a registry knows: neither a name below it nor a
 // hosting service's own suffix (blogspot.com) counts as a registry.
+func isSuffix(host string) bool {
+	suffix, _ := publicsuffix.PublicSuffix(host)
+	return suffix == host
+}
+
 func registered(host string) string {
 	labels := strings.Split(host, ".")
 	for i := range labels { // the longest official suffix comes first

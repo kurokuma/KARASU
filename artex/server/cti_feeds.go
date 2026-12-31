@@ -22,6 +22,7 @@ func (r *ctiRunner) startFeeds() {
 		for {
 			r.updateFeeds(r.s.ctx)
 			r.dailyHunt(r.s.ctx, time.Now())
+			r.expire(r.s.ctx, time.Now())
 			select {
 			case <-r.s.ctx.Done():
 				return

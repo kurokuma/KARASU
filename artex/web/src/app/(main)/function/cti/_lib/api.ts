@@ -33,6 +33,9 @@ export interface CtiCase {
   concluded_round?: number;
   conclusion_refs?: Ref[];
   agent_error?: string;
+  keep?: boolean;
+  trial?: string;
+  trials?: { id: string; at: string; until: string; status: string; conclusion?: string; refs?: Ref[] }[];
   created: string;
   updated: string;
 }
@@ -110,6 +113,7 @@ export interface Finding {
   support: Ref[];
   against: Ref[];
   techniques?: string[];
+  trial?: string;
   created: string;
 }
 
@@ -123,7 +127,99 @@ export interface Technique {
 
 export interface RuleFiles {
   available: boolean;
-  files: { id: string; name: string; rules: number; size: number; enabled: boolean; created: string }[];
+  checking: string;
+  check_failed: string;
+  files: {
+    id: string;
+    name: string;
+    rules: number;
+    size: number;
+    enabled: boolean;
+    created: string;
+    clean?: {
+      at: string;
+      files: number;
+      listed: number;
+      truncated: boolean;
+      formats: Record<string, number>;
+      matches: { rule: string; count: number; examples: string[] }[];
+      errors?: string[];
+    };
+  }[];
+}
+
+interface SampleSide {
+  sha256: string;
+  name: string;
+  size: number;
+  format: string;
+  status: string;
+  reason?: string;
+}
+
+export interface SampleDiff {
+  a: SampleSide;
+  b: SampleSide;
+  status: string;
+  reasons?: string[];
+  distance?: number;
+  same: Record<string, number>;
+  changes: { group: string; name: string; state: string; a?: string; b?: string }[];
+  skipped?: string[];
+  cut?: string[];
+}
+
+export interface Approval {
+  id: string;
+  name: string;
+  assets: string[];
+  ports: string;
+  from: string;
+  until: string;
+  approver: string;
+  note?: string;
+  revoked_at?: string;
+  revoked_by?: string;
+}
+
+export interface ObserveRequest {
+  id: string;
+  approval: string;
+  approval_name: string;
+  asset: string;
+  ports: string;
+  requester: string;
+  status: string;
+  detail?: string;
+  created: string;
+}
+
+export interface Retention {
+  days: number;
+  asked: number;
+  choices: number[];
+  due: { id: string; question: string; updated: string }[];
+}
+
+export interface Notify {
+  channel: number;
+  channels: { id: number; name: string; kind: string }[];
+  enabled: boolean;
+  link: boolean;
+}
+
+export interface Metrics {
+  cases: number;
+  refs: number;
+  resolved: number;
+  linked: number;
+  unlinked: number;
+  analyzed: number;
+  tokens: number | null;
+  lookups: number | null;
+  seconds: number | null;
+  reviewed: number;
+  hours: number | null;
 }
 
 export interface Feed {
@@ -306,6 +402,8 @@ export interface CaseDetail extends CtiCase {
   reviews: { id: string; other: string; decision: string; reviewer: string; reason: string; created: string }[];
   audit: { action: string; detail?: string; created: string }[];
   conversations: { id: number; phase: string; created: string }[];
+  observe: ObserveRequest[];
+  trial_findings: Finding[];
   gaps: string[];
   tokens: number;
 }
@@ -328,6 +426,7 @@ export interface CtiSettings {
   source_url: string;
   ghidra: boolean;
   analyzer: "isolated" | "local" | "down";
+  capa: boolean;
   sample_fetch: boolean;
   llm: boolean;
   default_budget: Budget;
@@ -360,6 +459,16 @@ export const cti = {
   addRules: (f: FormData) => json("/yara", "POST", f),
   enableRules: (id: string, enabled: boolean) => json(`/yara/${encodeURIComponent(id)}`, "PATCH", { enabled }),
   deleteRules: (id: string) => json(`/yara/${encodeURIComponent(id)}`, "DELETE"),
+  checkRules: (id: string) => json(`/yara/${encodeURIComponent(id)}/check`, "POST"),
+  compare: (a: string, b: string) => json<SampleDiff>(`/samples/compare?a=${a}&b=${b}`),
+  metrics: () => json<Metrics>("/metrics"),
+  retention: (days?: number) => json<Retention>(`/retention${days === undefined ? "" : `?days=${days}`}`),
+  setRetention: (days: number) => json<Retention>("/retention", "PUT", { days }),
+  notify: () => json<Notify>("/notify"),
+  setNotify: (channel: number) => json<Notify>("/notify", "PUT", { channel }),
+  approvals: () => json<{ observer: boolean; approvals: Approval[] }>("/approvals"),
+  addApproval: (v: object) => json<Approval>("/approvals", "POST", v),
+  revokeApproval: (id: string, by: string) => json(`/approvals/${encodeURIComponent(id)}/revoke`, "POST", { by }),
   feeds: () => json<{ feeds: Feed[] }>("/feeds").then((v) => v.feeds),
   feedNews: () => json<{ news: FeedNews[] }>("/feeds/news").then((v) => v.news),
   enableFeed: (key: string, enabled: boolean) => json(`/feeds/${encodeURIComponent(key)}`, "PATCH", { enabled }),
@@ -389,6 +498,9 @@ export const cti = {
     return json<CtiCase>("/cases", "POST", f);
   },
   get: (id: string) => json<CaseDetail>(at(id)),
+  remove: (id: string) => json<{ left: string[] }>(at(id), "DELETE"),
+  trial: (id: string) => json<CtiCase>(at(id, "/trial"), "POST"),
+  observe: (id: string, v: object) => json<ObserveRequest>(at(id, "/observe"), "POST", v),
   patch: (id: string, v: object) => json<CtiCase>(at(id), "PATCH", v),
   act: (id: string, action: string) => json<CtiCase>(at(id, "/action"), "POST", { action }),
   importFile: (id: string, f: FormData) =>

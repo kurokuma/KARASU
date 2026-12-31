@@ -12,11 +12,13 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 
-import { type CtiSettings, cti } from "../_lib/api";
+import { type CtiSettings, cti, type RuleFiles } from "../_lib/api";
 import { note, PERIODS, tc } from "../_lib/text";
 import { FeedsCard } from "./feeds";
 import { Check } from "./new-case";
-import { Field, LoadError, useAction } from "./shared";
+import { ApprovalsCard } from "./observe";
+import { Field, LoadError, Time, useAction } from "./shared";
+import { NotifyCard, RetentionCard } from "./upkeep";
 
 function Quotas({ source }: { source: CtiSettings["sources"][number] }) {
   return source.quotas.map((q) => (
@@ -26,8 +28,39 @@ function Quotas({ source }: { source: CtiSettings["sources"][number] }) {
   ));
 }
 
+function Clean({ clean }: { clean: NonNullable<RuleFiles["files"][number]["clean"]> }) {
+  return (
+    <div className="basis-full space-y-1 text-xs">
+      <div className={clean.matches.length > 0 ? "text-destructive" : "text-muted-foreground"}>
+        {tc("正常なファイル{files}件（PE {pe}件、ELF {elf}件）のうち、一致したルールは{n}件", {
+          files: clean.files,
+          pe: clean.formats.PE ?? 0,
+          elf: clean.formats.ELF ?? 0,
+          n: clean.matches.length,
+        })}{" "}
+        <Time value={clean.at} />
+      </div>
+      {clean.truncated && <div>{tc("時間の上限で終了（全{n}件から偏りなく選んだ一部）", { n: clean.listed })}</div>}
+      {clean.errors?.map((e) => (
+        <div key={e} className="break-all text-destructive">
+          {e}
+        </div>
+      ))}
+      {clean.matches.slice(0, 20).map((m) => (
+        <div key={m.rule} className="break-all">
+          {m.rule}: {tc("{n}件", { n: m.count })} ({m.examples[0]})
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function RulesCard() {
-  const q = useQuery({ queryKey: ["cti", "yara"], queryFn: cti.rules });
+  const q = useQuery({
+    queryKey: ["cti", "yara"],
+    queryFn: cti.rules,
+    refetchInterval: (x) => (x.state.data?.checking ? 5000 : false),
+  });
   const { busy, run } = useAction();
   const [file, setFile] = React.useState<File | null>(null);
   const [round, setRound] = React.useState(0);
@@ -70,6 +103,14 @@ function RulesCard() {
               className="ml-auto"
               size="sm"
               variant="outline"
+              disabled={busy || !q.data?.available || !!q.data?.checking}
+              onClick={() => void run(() => cti.checkRules(f.id))}
+            >
+              {q.data?.checking === f.id ? tc("確認中（最大4分）") : tc("誤検知を確認")}
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
               disabled={busy}
               onClick={() => {
                 if (window.confirm(tc("{name}を削除しますか？", { name: f.name })))
@@ -78,8 +119,17 @@ function RulesCard() {
             >
               {tc("削除")}
             </Button>
+            {q.data?.check_failed === f.id && (
+              <div className="basis-full text-destructive text-xs">{tc("誤検知の確認に失敗しました")}</div>
+            )}
+            {f.clean && <Clean clean={f.clean} />}
           </div>
         ))}
+        <p className="text-muted-foreground text-xs">
+          {tc(
+            "誤検知の確認は、解析環境にあるLinuxのプログラムなど正常なファイルとの照合です。Windowsのファイルはほとんどないので、使う環境の正常なファイルを追加してください（READMEに手順）。",
+          )}
+        </p>
         <Field
           title={tc("ルールファイルを追加")}
           hint={tc("16MBまで。同じ名前のファイルは置き換わります。読み込めないルールは保存しません。")}
@@ -209,6 +259,9 @@ export function SettingsPanel({ settings }: { settings: CtiSettings }) {
       </Card>
       <RulesCard />
       <FeedsCard />
+      <NotifyCard />
+      <RetentionCard />
+      <ApprovalsCard />
       <Card>
         <CardHeader>
           <CardTitle>{tc("ARTEX本体の機能")}</CardTitle>
@@ -230,6 +283,9 @@ export function SettingsPanel({ settings }: { settings: CtiSettings }) {
             {tc("検体の解析環境")}
             <span className={settings.analyzer === "isolated" ? "" : "text-destructive"}>
               {analyzers[settings.analyzer]}
+            </span>
+            <span className="ml-auto text-muted-foreground">
+              capa: {settings.capa ? tc("使える") : tc("使えない（隔離した環境だけで動く）")}
             </span>
           </div>
           <div className="flex items-center gap-2">

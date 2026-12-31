@@ -21,6 +21,7 @@ import { Graph } from "./graph";
 import { Check, isSha256, NewCase, ScheduleOptions } from "./new-case";
 import { Report } from "./report";
 import { LoadError, Nothing, Refs, State, Time, useAction, ZoneSelect } from "./shared";
+import { TrialsCard } from "./upkeep";
 
 export function CaseView({
   id,
@@ -100,6 +101,19 @@ export function CaseView({
           {tc("分岐して調査")}
         </Button>
         {act("cancel", tc("取消"), ["queued", "running", "stopped"])}
+        {!["queued", "running"].includes(d.status) && (
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={busy}
+            onClick={() => {
+              if (window.confirm(tc("この案件の証拠、検体、仮説、会話を削除します。元に戻せません。続けますか？")))
+                void run(() => cti.remove(id), tc("案件を削除しました")).then((ok) => ok && back());
+            }}
+          >
+            {tc("削除")}
+          </Button>
+        )}
       </div>
       <Tabs value={tab} onValueChange={(v) => setTab(String(v))}>
         <TabsList className="max-w-full justify-start overflow-x-auto overflow-y-hidden">
@@ -190,6 +204,7 @@ function Summary({
           )}
         </CardContent>
       </Card>
+      <TrialsCard d={d} llm={settings.llm} order={order} open={evidence} />
       <Card>
         <CardHeader>
           <CardTitle>{tc("進行状況")}</CardTitle>
@@ -223,6 +238,13 @@ function Summary({
             onChange={(v) => void run(() => cti.patch(d.id, { share_private: v }), tc("保存しました"))}
           >
             {tc("取り込んだファイルと検体の解析結果をLLMに渡し、そこにあった値を情報源へ照会してよい")}
+          </Check>
+          <Check
+            checked={d.keep ?? false}
+            disabled={busy}
+            onChange={(v) => void run(() => cti.patch(d.id, { keep: v }), tc("保存しました"))}
+          >
+            {tc("保存期間を過ぎても残す")}
           </Check>
           {isSha256(d.target.value) && (
             <Check

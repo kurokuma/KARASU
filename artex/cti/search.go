@@ -186,7 +186,7 @@ FROM cti.observations b JOIN cti.runs r ON r.id=b.run_id WHERE true` + visibleRu
 			`SELECT c.id::text,'case',c.kind,c.value`+none+`,concat_ws(' / ',c.body->>'question',c.body->>'conclusion'),NULL::timestamptz FROM cti.cases c
 WHERE NOT $1::bool AND c.id::text<>$2 AND`+fits(`concat_ws(E'\n',c.value,c.body->'target'->>'raw',c.body->'target'->>'unicode',c.body->>'question',c.body->>'conclusion')`)+` ORDER BY c.updated_at DESC LIMIT $5`,
 			`SELECT f.case_id::text,'finding',f.body->>'state',f.body->>'statement'`+none+`,coalesce(f.body->>'rationale',''),NULL::timestamptz FROM cti.findings f
-WHERE NOT $1::bool AND f.case_id::text<>$2 AND NOT EXISTS(SELECT FROM cti.findings n WHERE n.previous=f.id) AND`+fits(`concat_ws(E'\n',f.body->>'statement',f.body->>'rationale',f.body->>'alternative',f.body->>'open')`)+` ORDER BY f.created_at DESC LIMIT $5`,
+WHERE NOT $1::bool AND f.case_id::text<>$2 AND NOT f.body ? 'trial' AND NOT EXISTS(SELECT FROM cti.findings n WHERE n.previous=f.id) AND`+fits(`concat_ws(E'\n',f.body->>'statement',f.body->>'rationale',f.body->>'alternative',f.body->>'open')`)+` ORDER BY f.created_at DESC LIMIT $5`,
 			`SELECT p.case_id::text,'sample','sha256',p.sha`+none+`,p.name,NULL::timestamptz FROM cti.samples p
 WHERE NOT $1::bool AND p.case_id::text<>$2 AND`+fits(`(p.sha||E'\n'||p.name)`)+` ORDER BY p.created_at DESC LIMIT $5`)
 	}

@@ -144,7 +144,13 @@ func (r *ctiRunner) yaraSample(ctx context.Context, c cti.Case, x cti.Sample, ru
 func (r *ctiRunner) listRules(w http.ResponseWriter, req *http.Request) error {
 	list, err := r.store.RuleFiles(req.Context())
 	if err == nil {
-		writeJSON(w, 200, map[string]any{"available": r.yaraReady(req.Context()), "files": list})
+		r.mu.Lock()
+		checking, failed := "", r.cleanError
+		for id := range r.cleaning {
+			checking = id
+		}
+		r.mu.Unlock()
+		writeJSON(w, 200, map[string]any{"available": r.yaraReady(req.Context()), "files": list, "checking": checking, "check_failed": failed})
 	}
 	return err
 }

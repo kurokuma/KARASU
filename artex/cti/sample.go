@@ -39,6 +39,7 @@ type SampleReport struct {
 	Imports  []string        `json:"imports,omitempty"`
 	TLSH     string          `json:"tlsh,omitempty"`
 	Configs  []SampleConfig  `json:"configs,omitempty"`
+	Features []SampleFeature `json:"features,omitempty"`
 	Strings  SampleStrings   `json:"strings"`
 }
 
@@ -74,7 +75,7 @@ func entropy(b []byte) float64 {
 }
 
 // InspectSample reads headers, sections, imports and strings of PE, ELF, APK
-// and PCAP files. An unsupported or broken file is "unknown", never "clean".
+// and PCAP files, and the traits of saved web pages and scripts. An unsupported or broken file is "unknown", never "clean".
 func InspectSample(name string, b []byte) (rep SampleReport) {
 	sum := sha256.Sum256(b)
 	rep = SampleReport{Version: 2, SHA256: hex.EncodeToString(sum[:]), Name: name, Size: len(b), Status: "ok", Entropy: entropy(b)}
@@ -109,6 +110,15 @@ func (rep *SampleReport) inspect(b []byte) error {
 	case len(b) >= 24 && slices.Contains([]uint32{0xa1b2c3d4, 0xa1b23c4d, 0xd4c3b2a1, 0x4d3cb2a1}, binary.BigEndian.Uint32(b)):
 		rep.Format = "PCAP"
 		return rep.pcap(b)
+	}
+	switch looksLikePage(rep.Name, b) {
+	case "HTML":
+		rep.Format = "HTML"
+		return rep.page(b)
+	case "JS":
+		rep.Format = "JS"
+		rep.script(b)
+		return nil
 	}
 	return errors.New("unsupported_format")
 }
@@ -164,7 +174,7 @@ func (rep *SampleReport) imports(list []string) {
 	}
 	sort.Strings(list)
 	list = slices.Compact(list)
-	rep.Imports = list[:min(len(list), 2000)]
+	rep.Imports = list[:min(len(list), maxImports)]
 }
 
 func (rep *SampleReport) elf(b []byte) error {
@@ -290,7 +300,10 @@ var (
 	printWide  = regexp.MustCompile(`(?:[\x20-\x7e]\x00){6,}`)
 )
 
-const maxIndicators = 500
+const (
+	maxIndicators = 500
+	maxImports    = 2000
+)
 
 // findEach returns the first group of every match. The character after a value
 // may also be the one before the next, as in a list.
@@ -399,6 +412,10 @@ func SampleRun(rep SampleReport) (Run, []byte) {
 			}
 			r.fact(line, x.Kind, value, "config_"+x.Key, nil, c.Family)
 		}
+	}
+	for _, f := range rep.Features {
+		line++
+		r.fact(line, KindPage, f.Kind+":"+f.Value, "page_"+f.Kind, nil, f.Detail)
 	}
 	for _, s := range rep.Sections {
 		line++

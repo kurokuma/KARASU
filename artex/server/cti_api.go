@@ -48,6 +48,16 @@ func (s *Server) registerCTIRoutes(mux *apiMux) {
 	on("GET /api/cti/yara/{id}", (*ctiRunner).getRules)
 	on("PATCH /api/cti/yara/{id}", (*ctiRunner).patchRules)
 	on("DELETE /api/cti/yara/{id}", (*ctiRunner).deleteRules)
+	on("POST /api/cti/yara/{id}/check", (*ctiRunner).checkRules)
+	on("GET /api/cti/samples/compare", (*ctiRunner).compareSamples)
+	on("GET /api/cti/metrics", (*ctiRunner).getMetrics)
+	on("GET /api/cti/retention", (*ctiRunner).getRetention)
+	on("PUT /api/cti/retention", (*ctiRunner).putRetention)
+	on("GET /api/cti/notify", (*ctiRunner).getNotify)
+	on("PUT /api/cti/notify", (*ctiRunner).putNotify)
+	on("GET /api/cti/approvals", (*ctiRunner).listApprovals)
+	on("POST /api/cti/approvals", (*ctiRunner).addApproval)
+	on("POST /api/cti/approvals/{id}/revoke", (*ctiRunner).revokeApproval)
 	on("GET /api/cti/attack", (*ctiRunner).searchAttack)
 	on("GET /api/cti/feeds", (*ctiRunner).listFeeds)
 	on("GET /api/cti/feeds/news", (*ctiRunner).feedNews)
@@ -67,6 +77,9 @@ func (s *Server) registerCTIRoutes(mux *apiMux) {
 	on("POST /api/cti/cases", (*ctiRunner).createCase)
 	on("GET /api/cti/cases/{id}", (*ctiRunner).getCase)
 	on("PATCH /api/cti/cases/{id}", (*ctiRunner).patchCase)
+	on("DELETE /api/cti/cases/{id}", (*ctiRunner).deleteCase)
+	on("POST /api/cti/cases/{id}/trial", (*ctiRunner).repeatAnalysis)
+	on("POST /api/cti/cases/{id}/observe", (*ctiRunner).observe)
 	on("POST /api/cti/cases/{id}/action", (*ctiRunner).actCase)
 	on("POST /api/cti/cases/{id}/imports", (*ctiRunner).importFile)
 	on("POST /api/cti/cases/{id}/samples", (*ctiRunner).uploadSample)
@@ -136,14 +149,15 @@ func (r *ctiRunner) getSettings(w http.ResponseWriter, req *http.Request) error 
 	if err != nil {
 		return err
 	}
-	analyzer := "local"
+	analyzer, capa := "local", false
 	if r.isolated() {
 		analyzer = "down"
-		if up, _ := r.analyzerState(req.Context()); up {
+		if state := r.analyzerState(req.Context()); state.Up {
+			capa = state.Capa
 			analyzer = "isolated"
 		}
 	}
-	writeJSON(w, 200, map[string]any{"analyzer": analyzer, "sample_fetch": r.isolated() && abuse != "", "sources": list, "censys_organization": org, "source_url": ctiSourceURL(), "ghidra": ghidra.FromEnv().Configured(),
+	writeJSON(w, 200, map[string]any{"analyzer": analyzer, "capa": capa, "sample_fetch": r.isolated() && abuse != "", "sources": list, "censys_organization": org, "source_url": ctiSourceURL(), "ghidra": ghidra.FromEnv().Configured(),
 		"llm": a != nil && a.Enabled && r.s.resolveChatAgent(&db.Conversation{AgentKey: agent.CTIAgentKey}) != nil, "default_budget": cti.DefaultBudget})
 	return nil
 }
@@ -338,6 +352,7 @@ func (r *ctiRunner) patchCase(w http.ResponseWriter, req *http.Request) error {
 		Analyze      *bool   `json:"analyze"`
 		SharePrivate *bool   `json:"share_private"`
 		FetchSample  *bool   `json:"fetch_sample"`
+		Keep         *bool   `json:"keep"`
 	}
 	if err := ctiDecode(req, &in); err != nil {
 		return err
@@ -349,6 +364,9 @@ func (r *ctiRunner) patchCase(w http.ResponseWriter, req *http.Request) error {
 		}
 		if in.SharePrivate != nil {
 			c.SharePrivate = *in.SharePrivate
+		}
+		if in.Keep != nil {
+			c.Keep = *in.Keep
 		}
 		if in.FetchSample != nil {
 			if *in.FetchSample && (c.Target.Kind != cti.KindSHA256 || !r.isolated()) {
@@ -390,6 +408,12 @@ func (r *ctiRunner) actCase(w http.ResponseWriter, req *http.Request) error {
 	c, err := r.store.Update(req.Context(), id, in.Action, "", func(c *cti.Case) error {
 		if !slices.Contains(allowed, c.Status) {
 			return cti.ErrLocked
+		}
+		if c.Trial != "" { // only the repetition is stopped, the case stays as it was
+			c.EndTrial(cti.StatusStopped)
+			if in.Action == "stop" {
+				return nil
+			}
 		}
 		switch in.Action {
 		case "stop":
@@ -459,6 +483,16 @@ func (r *ctiRunner) importFile(w http.ResponseWriter, req *http.Request) error {
 			}
 		}
 	}
+	if source == cti.SourceSandbox {
+		samples, err := r.store.Samples(ctx, id)
+		if err != nil {
+			return err
+		}
+		if !cti.AboutSample(run, c.Target, samples) {
+			writeErr(w, 422, "unrelated_report")
+			return nil
+		}
+	}
 	run.KeepRelated(c.Target, known)
 	added, err := r.add(ctx, id, run, raw)
 	if err != nil {
@@ -494,7 +528,7 @@ func (r *ctiRunner) postFinding(w http.ResponseWriter, req *http.Request) error 
 	if err := ctiDecode(req, &in); err != nil {
 		return err
 	}
-	in.Author = strings.TrimSpace(in.Reviewer)
+	in.Author, in.Trial = strings.TrimSpace(in.Reviewer), ""
 	if in.Author == "" || len(in.Author) > 256 || slices.Contains([]string{"agent", "verifier"}, strings.ToLower(in.Author)) {
 		return cti.ErrInvalid
 	}

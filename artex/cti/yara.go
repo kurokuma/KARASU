@@ -38,6 +38,41 @@ type RuleFile struct {
 	Enabled bool      `json:"enabled"`
 	Created time.Time `json:"created"`
 	Body    string    `json:"-"`
+	// Clean is the last trial on clean files, nil if this version had none.
+	Clean *CleanReport `json:"clean,omitempty"`
+}
+
+// CleanReport says how often rules matched files that are known to be clean.
+type CleanReport struct {
+	At        time.Time      `json:"at"`
+	Files     int            `json:"files"`
+	Bytes     int64          `json:"bytes"`
+	Formats   map[string]int `json:"formats"`
+	Listed    int            `json:"listed"` // files found; fewer are tried when the time is up
+	Truncated bool           `json:"truncated"`
+	Matches   []CleanMatch   `json:"matches"`
+	Errors    []string       `json:"errors,omitempty"`
+}
+
+type CleanMatch struct {
+	Rule     string   `json:"rule"`
+	Count    int      `json:"count"`
+	Examples []string `json:"examples"`
+}
+
+// CleanInput asks the script to try the rules on the files below dirs.
+func CleanInput(rules []RuleFile, dirs []string, limit time.Duration) []byte {
+	list := []map[string]string{}
+	for _, r := range rules {
+		list = append(list, map[string]string{"name": r.Name, "body": r.Body})
+	}
+	b, _ := json.Marshal(map[string]any{"clean": dirs, "seconds": limit.Seconds(), "rules": list})
+	return append(b, '\n')
+}
+
+func (s Store) SetClean(ctx context.Context, v RuleFile, rep CleanReport) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE cti.yara_rules SET clean=$3::jsonb WHERE id=$1 AND sha=$2`, v.ID, v.Hash, toJSON(rep))
+	return err
 }
 
 // YARAReport is what the script answers.
@@ -181,23 +216,27 @@ func YARARun(rep YARAReport, name string) (Run, []byte) {
 }
 
 func scanRule(rows *sql.Rows, v *RuleFile) error {
-	return rows.Scan(&v.ID, &v.Name, &v.Hash, &v.Rules, &v.Size, &v.Enabled, &v.Created, &v.Body)
+	var b []byte
+	if err := rows.Scan(&v.ID, &v.Name, &v.Hash, &v.Rules, &v.Size, &v.Enabled, &v.Created, &v.Body, &b); err != nil || b == nil {
+		return err
+	}
+	return json.Unmarshal(b, &v.Clean)
 }
 
 // RuleFiles lists the rule files; the bodies only when they are needed.
 func (s Store) RuleFiles(ctx context.Context) ([]RuleFile, error) {
-	return collect(ctx, s.DB, scanRule, `SELECT id,name,sha,rules,octet_length(body),enabled,created_at,'' FROM cti.yara_rules ORDER BY name`)
+	return collect(ctx, s.DB, scanRule, `SELECT id,name,sha,rules,octet_length(body),enabled,created_at,'',clean FROM cti.yara_rules ORDER BY name`)
 }
 
 func (s Store) EnabledRules(ctx context.Context) ([]RuleFile, error) {
-	return collect(ctx, s.DB, scanRule, `SELECT id,name,sha,rules,octet_length(body),enabled,created_at,body FROM cti.yara_rules WHERE enabled ORDER BY name`)
+	return collect(ctx, s.DB, scanRule, `SELECT id,name,sha,rules,octet_length(body),enabled,created_at,body,clean FROM cti.yara_rules WHERE enabled ORDER BY name`)
 }
 
 func (s Store) RuleBody(ctx context.Context, id string) (v RuleFile, err error) {
 	if !ValidID(id) {
 		return v, ErrMissing
 	}
-	list, err := collect(ctx, s.DB, scanRule, `SELECT id,name,sha,rules,octet_length(body),enabled,created_at,body FROM cti.yara_rules WHERE id=$1`, id)
+	list, err := collect(ctx, s.DB, scanRule, `SELECT id,name,sha,rules,octet_length(body),enabled,created_at,body,clean FROM cti.yara_rules WHERE id=$1`, id)
 	if err == nil && len(list) == 0 {
 		err = ErrMissing
 	}
@@ -232,7 +271,7 @@ func (s Store) SaveRuleFile(ctx context.Context, v RuleFile) (RuleFile, error) {
 			return ErrInvalid
 		}
 		return tx.QueryRowContext(ctx, `INSERT INTO cti.yara_rules(id,name,body,sha,rules) VALUES($1,$2,$3,$4,$5)
-ON CONFLICT(name) DO UPDATE SET body=excluded.body,sha=excluded.sha,rules=excluded.rules,created_at=now() RETURNING id,enabled,created_at`,
+ON CONFLICT(name) DO UPDATE SET body=excluded.body,sha=excluded.sha,rules=excluded.rules,created_at=now(),clean=NULL RETURNING id,enabled,created_at`,
 			v.ID, v.Name, v.Body, v.Hash, v.Rules).Scan(&v.ID, &v.Enabled, &v.Created)
 	})
 	var pg *pgconn.PgError

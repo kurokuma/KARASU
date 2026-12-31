@@ -41,6 +41,7 @@ const (
 	SourceStatic = "sample_static"
 	SourceGhidra = "sample_ghidra"
 	SourceYARA   = "sample_yara"
+	SourceCapa   = "sample_capa"
 	// SourceDownload records the fetch of a sample, not what it says.
 	SourceDownload = "sample_download"
 )
@@ -122,6 +123,15 @@ type Case struct {
 	RoundStarted time.Time  `json:"round_started"`
 	ResumedAt    time.Time  `json:"resumed_at"`
 	LastChange   *time.Time `json:"last_change,omitempty"`
+	// Changed lists the sources whose answer differed in this round.
+	Changed []string `json:"changed,omitempty"`
+	// Keep protects the case from the retention period.
+	Keep bool `json:"keep,omitempty"`
+	// Trials are repetitions of the analysis; Trial is the one in progress.
+	Trials       []Trial    `json:"trials,omitempty"`
+	Trial        string     `json:"trial,omitempty"`
+	TrialBefore  [2]string  `json:"trial_before,omitzero"` // status and reason to return to
+	ConcludedAt  *time.Time `json:"concluded_at,omitempty"`
 	Conclusion   string     `json:"conclusion,omitempty"`
 	ConcludeRefs []Ref      `json:"conclusion_refs,omitempty"`
 	// ConcludedRound tells a conclusion of this round from an older one.
@@ -216,6 +226,7 @@ type Finding struct {
 	Support     []Ref     `json:"support"`
 	Against     []Ref     `json:"against"`
 	Techniques  []string  `json:"techniques,omitempty"` // MITRE ATT&CK Enterprise IDs
+	Trial       string    `json:"trial,omitempty"`      // set when a repetition made it
 	Created     time.Time `json:"created"`
 }
 
@@ -347,7 +358,7 @@ func snapshotKey(r Run) [3]string {
 	switch {
 	case r.Source == Measurement:
 		return [3]string{r.Source}
-	case r.Imported || r.Source == SourceStatic || r.Source == SourceGhidra:
+	case r.Imported || r.Source == SourceStatic || r.Source == SourceGhidra || r.Source == SourceCapa:
 		return [3]string{r.Source, r.Query}
 	}
 	return [3]string{r.Source, r.Query, r.Name}

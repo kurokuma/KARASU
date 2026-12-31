@@ -19,6 +19,7 @@ import { PlaybookPanel } from "./playbooks";
 import { SearchPanel } from "./search";
 import { SettingsPanel } from "./settings";
 import { Nothing, State, Time, ZoneSelect } from "./shared";
+import { MetricsCard } from "./upkeep";
 
 export function CaseTable({ cases, open }: { cases: CtiCase[]; open: (id: string) => void }) {
   if (cases.length === 0) return <Nothing>{tc("該当する案件はありません")}</Nothing>;
@@ -152,6 +153,7 @@ export function Home({
               <CaseTable cases={cases.slice(0, 8)} open={open} />
             </CardContent>
           </Card>
+          <MetricsCard />
         </TabsContent>
         <TabsContent value="cases" className="mt-4">
           <Card>

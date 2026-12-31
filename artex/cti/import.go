@@ -333,6 +333,8 @@ func (r *Run) ParseImport(b []byte) error {
 	}
 	var err error
 	switch {
+	case r.Source == SourceSandbox:
+		err = r.parseSandbox(trimmed)
 	case (trimmed[0] == '{' || trimmed[0] == '[') && json.Valid(trimmed):
 		err = r.parseDocument(trimmed)
 	case trimmed[0] == '{' || trimmed[0] == '[':

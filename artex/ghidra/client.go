@@ -286,6 +286,15 @@ func (c *Client) Cancel(ctx context.Context, id string) (json.RawMessage, error)
 	return c.do(ctx, http.MethodPost, "/v1/jobs/"+url.PathEscape(id)+"/cancel", nil, bytes.NewReader(nil), "application/json")
 }
 
+// Delete calls DELETE /v1/jobs/{id}, which removes the file and its project.
+func (c *Client) Delete(ctx context.Context, id string) error {
+	if err := validID(id); err != nil {
+		return err
+	}
+	_, err := c.do(ctx, http.MethodDelete, "/v1/jobs/"+url.PathEscape(id), nil, nil, "")
+	return err
+}
+
 // Summary calls GET /v1/results/{id}/summary.
 func (c *Client) Summary(ctx context.Context, id string) (json.RawMessage, error) {
 	if err := validID(id); err != nil {

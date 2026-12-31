@@ -15,7 +15,9 @@ import { cn } from "@/lib/utils";
 
 import { type CaseDetail, cti } from "../_lib/api";
 import { label, tc } from "../_lib/text";
+import { CompareDialog } from "./compare";
 import { DiffTable } from "./diffs";
+import { ObserveCard } from "./observe";
 import { Field, LoadError, Nothing, type OpenEvidence, State, Time, useAction } from "./shared";
 
 export function Evidence({ d, order, open }: { d: CaseDetail; order: Map<string, number>; open: OpenEvidence }) {
@@ -73,6 +75,7 @@ export function Evidence({ d, order, open }: { d: CaseDetail; order: Map<string,
       <div className="grid gap-4 lg:grid-cols-2">
         <ImportCard d={d} />
         <SampleCard d={d} />
+        <ObserveCard d={d} />
       </div>
     </div>
   );
@@ -116,7 +119,7 @@ function ImportCard({ d }: { d: CaseDetail }) {
         >
           <Field title={tc("種類")}>
             <NativeSelect name="source">
-              {["approved_measurement_import", "shodan", "censys"].map((s) => (
+              {["approved_measurement_import", "sandbox_report", "shodan", "censys"].map((s) => (
                 <NativeSelectOption key={s} value={s}>
                   {label(s)}
                 </NativeSelectOption>
@@ -126,7 +129,7 @@ function ImportCard({ d }: { d: CaseDetail }) {
           <Field
             title={tc("ファイル（JSON、JSON Lines、CSV）")}
             hint={tc(
-              "この画面からスキャンは行いません。許可を得て実施した測定結果か、情報源で保存した応答を選びます。",
+              "この画面からスキャンも検体の実行も行いません。許可を得て実施した測定結果、情報源で保存した応答、この案件の検体を別の環境で動かした報告書（report.json）のどれかを選びます。",
             )}
           >
             <Input name="file" type="file" required accept=".json,.jsonl,.csv,.txt" />
@@ -167,6 +170,7 @@ function SampleCard({ d }: { d: CaseDetail }) {
   const { busy, run } = useAction();
   const [file, setFile] = React.useState<File | null>(null);
   const [round, setRound] = React.useState(0);
+  const [comparing, setComparing] = React.useState("");
   const nameOf = (hash: string) => d.samples.find((s) => s.hash === hash)?.name ?? hash.slice(0, 16);
   const submit = () =>
     run(async () => {
@@ -186,7 +190,10 @@ function SampleCard({ d }: { d: CaseDetail }) {
           <div key={s.id} className="space-y-1 rounded-md border p-2">
             <div className="flex items-center gap-2">
               <span className="min-w-0 break-all">{s.name}</span>
-              <span className="ml-auto">
+              <Button className="ml-auto" size="xs" variant="outline" onClick={() => setComparing(s.hash)}>
+                {tc("比べる")}
+              </Button>
+              <span>
                 <State value={s.status === "done" ? "complete" : s.status} />
               </span>
             </div>
@@ -213,6 +220,7 @@ function SampleCard({ d }: { d: CaseDetail }) {
         <Button disabled={busy || !file} onClick={() => void submit()}>
           {tc("追加")}
         </Button>
+        {comparing && <CompareDialog d={d} first={comparing} onClose={() => setComparing("")} />}
       </CardContent>
     </Card>
   );

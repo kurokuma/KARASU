@@ -2,8 +2,11 @@
 process: it reads everything from standard input and writes JSON to standard
 output. The file is never written to disk and never run."""
 
+import hashlib
 import json
+import os
 import sys
+import time
 
 try:
     import resource
@@ -52,8 +55,65 @@ def imphash(data):
     return found[0] if found else ""
 
 
+def clean_files(dirs):
+    """Regular files below the directories, in an order that does not depend on
+    their names, so that a run cut short is still a fair sample. Files of the
+    first directories (the operator's own) come first."""
+    out = []
+    for rank, top in enumerate(dirs):
+        for folder, names, files in os.walk(top):
+            names.sort()
+            for name in files:
+                path = os.path.join(folder, name)
+                if not os.path.islink(path) and os.path.isfile(path):
+                    out.append((0 if top == "/clean" else 1, hashlib.sha256(path.encode("utf8", "replace")).digest(), path))
+    out.sort()
+    return [path for _, _, path in out]
+
+
+def clean(head):
+    end = time.monotonic() + head["seconds"]
+    out = {"files": 0, "bytes": 0, "formats": {}, "listed": 0, "truncated": False, "matches": [], "errors": []}
+    compiled = []
+    for item in head["rules"]:
+        try:
+            compiled.append(yara.compile(source=item["body"], includes=False))
+        except (yara.Error, UnicodeError) as e:
+            out["errors"].append(short(item["name"] + ": " + str(e)))
+    paths = clean_files(head["clean"])
+    out["listed"] = len(paths)
+    found, failed = {}, 0
+    for path in paths if compiled else []:
+        if time.monotonic() > end:
+            out["truncated"] = True
+            break
+        try:
+            if os.path.getsize(path) > 32 << 20:
+                continue
+            with open(path, "rb") as f:
+                data = f.read()
+            hits = {m.rule for rules in compiled for m in rules.match(data=data, timeout=20)}
+        except (OSError, yara.Error, MemoryError):
+            failed += 1
+            continue
+        kind = "PE" if data[:2] == b"MZ" else "ELF" if data[:4] == b"\x7fELF" else "other"
+        out["files"] += 1
+        out["bytes"] += len(data)
+        out["formats"][kind] = out["formats"].get(kind, 0) + 1
+        for rule in hits:
+            found.setdefault(rule, []).append(path)
+    if failed:
+        out["errors"].append("%d files could not be tried" % failed)
+    for rule, where in sorted(found.items(), key=lambda x: (-len(x[1]), x[0]))[:200]:
+        out["matches"].append({"rule": rule, "count": len(where), "examples": [short(p) for p in where[:5]]})
+    json.dump(out, sys.stdout)
+
+
 def main():
     head = json.loads(sys.stdin.buffer.readline())
+    if "clean" in head:
+        clean(head)
+        return
     data = sys.stdin.buffer.read()
     out = {"yara": yara.YARA_VERSION, "files": [], "matches": [], "truncated": False}
     if head.get("scan"):

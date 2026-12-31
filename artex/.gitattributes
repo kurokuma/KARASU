@@ -1,5 +1,7 @@
 *.bat text eol=crlf
 *.sh  text eol=lf
+# Applied migrations are checked by hash, so a checkout must not change them.
+*.sql text eol=lf
 # Match the format emitted by go mod tidy on every platform.
 /go.mod text eol=lf
 /go.sum text eol=lf

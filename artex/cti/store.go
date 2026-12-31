@@ -345,7 +345,7 @@ func (s Store) Run(ctx context.Context, caseID, runID string) (Run, error) {
 }
 
 func (s Store) Findings(ctx context.Context, caseID string) ([]Finding, error) {
-	return collect(ctx, s.DB, body[Finding], `SELECT body FROM cti.findings WHERE case_id=$1 ORDER BY created_at`, caseID)
+	return collect(ctx, s.DB, body[Finding], `SELECT body FROM cti.findings WHERE case_id=$1 AND NOT body ? 'trial' ORDER BY created_at`, caseID)
 }
 
 func (s Store) AddFinding(ctx context.Context, caseID string, f Finding) (Finding, error) {
@@ -370,7 +370,7 @@ func (s Store) AddFinding(ctx context.Context, caseID string, f Finding) (Findin
 				return ErrInvalid
 			}
 			var ok bool
-			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM cti.findings WHERE id=$1 AND case_id=$2)`, f.Previous, caseID).Scan(&ok); err != nil {
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM cti.findings WHERE id=$1 AND case_id=$2 AND coalesce(body->>'trial','')=$3)`, f.Previous, caseID, f.Trial).Scan(&ok); err != nil {
 				return err
 			}
 			if !ok {
@@ -420,7 +420,8 @@ func (s Store) Conclude(ctx context.Context, caseID, summary string, refs []Ref)
 		return err
 	}
 	_, err := s.Update(ctx, caseID, "conclusion", "", func(c *Case) error {
-		c.Conclusion, c.ConcludeRefs, c.ConcludedRound = summary, refs, c.Round
+		now := time.Now().UTC()
+		c.Conclusion, c.ConcludeRefs, c.ConcludedRound, c.ConcludedAt = summary, refs, c.Round, &now
 		return nil
 	})
 	return err
@@ -587,6 +588,8 @@ type Detail struct {
 	Reviews       []Review             `json:"reviews"`
 	Audit         []Action             `json:"audit"`
 	Conversations []Conversation       `json:"conversations"`
+	Observe       []ObserveRequest     `json:"observe"`
+	TrialFindings []Finding            `json:"trial_findings"`
 	Gaps          []string             `json:"gaps"`
 	Tokens        int64                `json:"tokens"`
 }
@@ -602,6 +605,12 @@ func (s Store) Detail(ctx context.Context, id string) (Detail, error) {
 	}
 	d.Diffs, d.Gaps, d.Similar = Compare(d.Runs, d.Sources, d.Window), Unfinished(d.Case, d.Runs), similarFiles(d.Runs)
 	if d.Findings, err = s.Findings(ctx, id); err != nil {
+		return d, err
+	}
+	if d.TrialFindings, err = collect(ctx, s.DB, body[Finding], `SELECT body FROM cti.findings WHERE case_id=$1 AND body ? 'trial' ORDER BY created_at`, id); err != nil {
+		return d, err
+	}
+	if d.Observe, err = s.ObserveRequests(ctx, id); err != nil {
 		return d, err
 	}
 	d.Techniques = map[string]Technique{}

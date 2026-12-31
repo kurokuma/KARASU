@@ -41,14 +41,17 @@ type ctiRunner struct {
 	feedWake  chan struct{}
 	huntBusy  sync.Mutex
 	huntTried time.Time
+	expired   time.Time // last look for cases past the retention period
 
-	mu      sync.Mutex
-	running map[string]context.CancelFunc
-	wake    chan struct{}
+	mu         sync.Mutex
+	running    map[string]context.CancelFunc
+	cleaning   map[string]string // rule files being tried on clean files
+	cleanError string            // the one whose last trial failed
+	wake       chan struct{}
 }
 
 func (s *Server) startCTI() {
-	s.cti = &ctiRunner{s: s, store: cti.Store{DB: s.m.pg.DB}, running: map[string]context.CancelFunc{}, wake: make(chan struct{}, 1), feedWake: make(chan struct{}, 1),
+	s.cti = &ctiRunner{s: s, store: cti.Store{DB: s.m.pg.DB}, running: map[string]context.CancelFunc{}, cleaning: map[string]string{}, wake: make(chan struct{}, 1), feedWake: make(chan struct{}, 1),
 		transport: func() *cti.Client { return &cti.Client{} }, poll: 3 * time.Second, analyzer: ctiAnalyzerPath()}
 	if err := s.seedCTIAgent(); err != nil {
 		log.Printf("[cti] seed agent: %v", err)
@@ -128,7 +131,7 @@ func (r *ctiRunner) dispatch(ctx context.Context) {
 func newCTIRound(c *cti.Case, now time.Time) {
 	c.Round++
 	c.Status, c.Stage, c.Reason, c.AgentError = cti.StatusQueued, "", "", ""
-	c.Calls, c.SpentSeconds, c.RoundStarted = 0, 0, now
+	c.Calls, c.SpentSeconds, c.RoundStarted, c.Changed = 0, 0, now, nil
 }
 
 func (r *ctiRunner) halt(id string) {
@@ -150,6 +153,10 @@ func (r *ctiRunner) run(ctx context.Context, id string) {
 		return nil
 	})
 	if err != nil {
+		return
+	}
+	if c.Trial != "" {
+		r.trial(ctx, c)
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, max(c.Remaining(), 0))
@@ -181,7 +188,9 @@ func (r *ctiRunner) run(ctx context.Context, id string) {
 		return nil
 	}); err != nil {
 		log.Printf("[cti] case %s finish: %v", id, err)
+		return
 	}
+	go r.tell(r.s.ctx, id)
 }
 
 // clock charges the time budget while the case runs, so a stop, a crash or a
@@ -408,6 +417,7 @@ var (
 	errCTINoLLM  = errors.New("no usable LLM profile")
 	errCTIScope  = errors.New("only the target and values already present in the evidence can be looked up")
 	errCTIDepth  = errors.New("the value is beyond the pivot depth of this case")
+	errCTITrial  = errors.New("this is a repetition of the analysis with the stored evidence only; nothing can be looked up")
 	errCTIStop   = errors.New("this source refused the API key in this round; the operator must check it")
 	errCTIQuota  = errors.New("the free allowance of this source is used up; continue without it")
 )
@@ -439,6 +449,9 @@ func (r *ctiRunner) lookup(ctx context.Context, id, source, kind, value string) 
 	}
 	if c.Status != cti.StatusRunning {
 		return nil, cti.ErrLocked
+	}
+	if c.Trial != "" {
+		return nil, errCTITrial
 	}
 	runs, err := r.store.Runs(ctx, id, time.Time{})
 	if err != nil {
@@ -532,6 +545,9 @@ func (r *ctiRunner) add(ctx context.Context, id string, run cti.Run, raw []byte)
 		_, err = r.store.Update(ctx, id, "", "", func(c *cti.Case) error {
 			now := time.Now().UTC()
 			c.LastChange = &now
+			if !slices.Contains(c.Changed, run.Source) {
+				c.Changed = append(c.Changed, run.Source)
+			}
 			return nil
 		})
 	}
@@ -561,10 +577,10 @@ func (r *ctiRunner) samples(ctx context.Context, c cti.Case) (bool, error) {
 		return false, err
 	}
 	for _, x := range list {
-		status, reasons, job := "done", []string{}, x.Job
+		status, reasons, job, format := "done", []string{}, x.Job, cti.FormatOf(runs, x.Hash)
 		if x.Status == "done" {
-			for _, s := range strings.Split(x.Reason, ",") { // YARA is asked again below
-				if !strings.HasPrefix(s, "yara_") {
+			for _, s := range strings.Split(x.Reason, ",") { // YARA and capa are asked again below
+				if !strings.HasPrefix(s, "yara_") && !strings.HasPrefix(s, "capa_") {
 					reasons = append(reasons, s)
 				}
 			}
@@ -585,6 +601,7 @@ func (r *ctiRunner) samples(ctx context.Context, c cti.Case) (bool, error) {
 				ok = false
 				continue
 			}
+			format = rep.Format
 			run, b := cti.SampleRun(rep)
 			run.Round = c.Round
 			if !slices.ContainsFunc(runs, func(y cti.Run) bool { return y.Source == cti.SourceStatic && y.Hash == run.Hash }) {
@@ -607,6 +624,14 @@ func (r *ctiRunner) samples(ctx context.Context, c cti.Case) (bool, error) {
 				}
 			} else if rep.Format == "PE" || rep.Format == "ELF" {
 				reasons = append(reasons, "ghidra_not_configured")
+			}
+		}
+		if why, err := r.capaSample(ctx, c, x, format, runs); err != nil {
+			return false, err
+		} else if why != "" {
+			reasons = append(reasons, why)
+			if why != "capa_not_available" {
+				status = "partial"
 			}
 		}
 		// A sample is matched again when the rules changed since the last round.
@@ -701,7 +726,7 @@ func (r *ctiRunner) converse(ctx context.Context, id, phase, message string) err
 	if err != nil {
 		return err
 	}
-	title := []rune(map[string]string{"analyze": "CTI分析: ", "verify": "CTI検証: "}[phase] + c.Target.Value)
+	title := []rune(map[string]string{"analyze": "CTI分析: ", "verify": "CTI検証: ", ctiTrialPhase + "analyze": "CTI再分析: ", ctiTrialPhase + "verify": "CTI再検証: "}[phase] + c.Target.Value)
 	conv, err := s.m.pg.CreateConversation(agent.CTIAgentKey, string(title[:min(len(title), 120)]), nil)
 	if err != nil {
 		return err
@@ -736,6 +761,9 @@ func (r *ctiRunner) converse(ctx context.Context, id, phase, message string) err
 	}
 	emit(db.Activity{Worker: agent.CTIAgentKey, Kind: "user", Summary: firstLine(message, 200), Detail: message})
 	limit := max(c.Remaining(), time.Second)
+	if c.Trial != "" { // it has its own time and does not use up the round's
+		limit = time.Duration(c.Budget.Minutes) * time.Minute
+	}
 	if n := s.agentRunSeconds(agent.CTIAgentKey); n > 0 {
 		limit = min(limit, time.Duration(n)*time.Second)
 	}
