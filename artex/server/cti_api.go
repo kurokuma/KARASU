@@ -54,6 +54,15 @@ func (s *Server) registerCTIRoutes(mux *apiMux) {
 	on("PATCH /api/cti/feeds/{key}", (*ctiRunner).patchFeed)
 	on("POST /api/cti/feeds/{key}/refresh", (*ctiRunner).refreshFeed)
 	on("GET /api/cti/search", (*ctiRunner).search)
+	on("GET /api/cti/hunt", (*ctiRunner).getHunt)
+	on("PUT /api/cti/hunt", (*ctiRunner).putHunt)
+	on("POST /api/cti/hunt/run", (*ctiRunner).runHunt)
+	on("POST /api/cti/hunt/imports", (*ctiRunner).importHunt)
+	on("GET /api/cti/hunt/replay", (*ctiRunner).replayHunt)
+	on("POST /api/cti/hunt/{id}/decisions", (*ctiRunner).decideHunt)
+	on("GET /api/cti/playbooks", (*ctiRunner).listPlaybooks)
+	on("POST /api/cti/playbooks/{id}", (*ctiRunner).putPlaybook)
+	on("POST /api/cti/cases/{id}/playbook", (*ctiRunner).draftPlaybook)
 	on("GET /api/cti/cases", (*ctiRunner).listCases)
 	on("POST /api/cti/cases", (*ctiRunner).createCase)
 	on("GET /api/cti/cases/{id}", (*ctiRunner).getCase)
@@ -237,6 +246,9 @@ type ctiCaseInput struct {
 	Schedule     string      `json:"schedule"`
 	Parent       string      `json:"parent"`
 	Branch       string      `json:"branch"`
+	Playbook     string      `json:"playbook"`
+	Hunt         string      `json:"hunt"` // the run whose pick this case takes up
+	HuntHost     string      `json:"hunt_host"`
 }
 
 // createCase takes JSON, or a multipart form with the same JSON in "case" and
@@ -264,7 +276,12 @@ func (r *ctiRunner) createCase(w http.ResponseWriter, req *http.Request) error {
 	if in.FetchSample && (t.Kind != cti.KindSHA256 || !r.isolated()) {
 		return cti.ErrInvalid
 	}
-	c := cti.Case{FetchSample: in.FetchSample, Question: in.Question, Target: t, Sources: in.Sources, Window: in.Window, Budget: cti.DefaultBudget, Analyze: in.Analyze,
+	if in.Playbook != "" {
+		if err := r.store.UsablePlaybook(req.Context(), in.Playbook); err != nil {
+			return err
+		}
+	}
+	c := cti.Case{FetchSample: in.FetchSample, Playbook: in.Playbook, Question: in.Question, Target: t, Sources: in.Sources, Window: in.Window, Budget: cti.DefaultBudget, Analyze: in.Analyze,
 		SharePrivate: in.SharePrivate, Schedule: in.Schedule, Parent: in.Parent, Branch: in.Branch}
 	if in.Budget != nil {
 		c.Budget = *in.Budget
@@ -279,6 +296,11 @@ func (r *ctiRunner) createCase(w http.ResponseWriter, req *http.Request) error {
 		return err
 	}
 	r.kick()
+	if in.Hunt != "" { // the case exists; a stale page must not make it look failed
+		if err := r.store.Decide(req.Context(), in.Hunt, cti.HuntDecision{Host: in.HuntHost, Decision: "adopt", Reviewer: "operator", Case: c.ID}); err != nil {
+			log.Printf("[cti] case %s: adopt %s: %v", c.ID, in.Hunt, err)
+		}
+	}
 	writeJSON(w, 201, c)
 	return nil
 }

@@ -21,6 +21,7 @@ func (r *ctiRunner) startFeeds() {
 		defer tick.Stop()
 		for {
 			r.updateFeeds(r.s.ctx)
+			r.dailyHunt(r.s.ctx, time.Now())
 			select {
 			case <-r.s.ctx.Done():
 				return
@@ -207,7 +208,7 @@ func (r *ctiRunner) feedNews(w http.ResponseWriter, req *http.Request) error {
 }
 
 func (r *ctiRunner) search(w http.ResponseWriter, req *http.Request) error {
-	v, err := r.store.Search(req.Context(), req.URL.Query().Get("q"), cti.SearchOptions{Feeds: r.activeFeeds()})
+	v, err := r.store.Search(req.Context(), req.URL.Query().Get("q"), cti.SearchOptions{Feeds: append(r.activeFeeds(), cti.FeedOpenDir)})
 	if errors.Is(err, cti.ErrBroad) {
 		writeErr(w, 422, "the search took too long; use a longer or more specific word")
 		return nil

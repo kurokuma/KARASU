@@ -1,5 +1,6 @@
 import { locale, type TVars } from "@/i18n";
 
+import type { HuntNote } from "./api";
 import en from "./en.json";
 
 // The threat-intelligence pages are written in Japanese first: the Japanese
@@ -136,6 +137,30 @@ const LABELS: Record<string, string> = {
   certificate: tc("証明書"),
   section_hash: tc("セクションのハッシュ"),
   attribute: tc("属性"),
+  opendir: tc("取り込んだOpenDir一覧"),
+  auto: tc("自動"),
+  operator: tc("案件の作成者"),
+  type_windows: "Windows",
+  type_linux: "Linux",
+  type_android: "Android",
+  type_macos: "macOS",
+  type_script: tc("スクリプト"),
+  type_document: tc("文書"),
+  type_archive: tc("書庫"),
+  decision_adopt: tc("採用"),
+  decision_skip: tc("見送り"),
+  decision_hold: tc("保留"),
+  left_shared_host: tc("多数の人が使う共有サービス"),
+  left_reserved: tc("公開されていないIP"),
+  left_known_case: tc("調査済みまたは調査中"),
+  left_picked_before: tc("以前の候補から変化なし"),
+  left_low: tc("優先度が基準未満"),
+  left_same_make: tc("似た構成のホストを選定済み"),
+  left_same_family: tc("同じ分類を2件選定済み"),
+  left_rank: tc("上位5件に入らない"),
+  playbook_draft: tc("下書き"),
+  playbook_reviewed: tc("レビュー済み"),
+  playbook_retired: tc("使用停止"),
 };
 
 export function label(key: string): string {
@@ -178,3 +203,60 @@ export function feedNote(key: string): string {
 }
 
 export const PERIODS = { hour: tc("今の1時間"), day: tc("今日"), month: tc("今月") };
+
+// Why a host or a theme is proposed, what speaks against it and what to ask.
+const HUNT_NOTES: Record<string, (v: { n: number; text: string }) => string> = {
+  mixed: (v) => tc("{n}種類の環境向けのファイルが混在", v),
+  files: (v) => tc("異なるファイルが{n}個", v),
+  families: (v) => tc("掲載元が付けた名前が{n}種類ある", v),
+  unnamed: () => tc("既報に分類名がない"),
+  new: () => tc("48時間以内に初めて掲載"),
+  crowd: (v) => tc("同じ構成のホストがほかに{n}件ある量産型", v),
+  alike: (v) => tc("似た構成のホストがほかに{n}件", v),
+  rare: () => tc("似た構成のホストがほかにない"),
+  japan_phishing: () => tc("JPCERT/CCのフィッシングURL一覧に掲載"),
+  japan_domain: () => tc(".jpドメイン"),
+  japan_name: () => tc("ホスト名に日本の組織のドメインに似せた部分がある"),
+  case_value: (v) => tc("過去の案件{n}件の証拠に同じ値がある", v),
+  case_family: (v) => tc("過去の案件と同じ分類（{text}）", v),
+  drop: () => tc("Spamhaus DROPの範囲内（優先度には加えない）"),
+  changed: () => tc("以前の候補から、役割、分類、ファイルの種類のいずれかが増えた"),
+  both_roles: () => tc("ファイルの配布とC2の両方で掲載"),
+  tor: () => tc("Torの出口なので、利用者とサーバーの運用者は別の可能性がある"),
+  ip_reuse: () => tc("IPは再割当てされるので、掲載時と今の利用者が違う可能性がある"),
+  maybe_compromised: () => tc("正規のサイトが乗っ取られて置き場にされた可能性がある"),
+  shared_hosting: () => tc("共有ホスティングの別の利用者による可能性がある"),
+  dual_use: (v) => tc("{text}は許可を得た検査でも使われる", v),
+  one_entry: () => tc("掲載が1件だけで、裏付けがない"),
+  same_publisher: () => tc("複数の掲載元はどれもabuse.chの運営で、独立した裏付けではない"),
+  low_confidence: (v) => tc("投稿者が付けた確度が{n}と低い", v),
+  theme_reporting: () => tc("攻撃の増加ではなく、投稿や検出方法の変化を見ている可能性がある"),
+  theme_japan_victims: () => tc("乗っ取られた日本のサイトの可能性があり、日本が標的とは限らない"),
+  theme_same_name: () => tc("分類名が同じでも、別の攻撃者が使っている可能性がある"),
+  theme_kit: () => tc("市販や公開のツールを使う、無関係な複数の攻撃者の可能性がある"),
+  theme_kev_scope: () => tc("過去の案件や自組織との関係は確認していない"),
+};
+
+const HUNT_ASKS: Record<string, string> = {
+  japan: tc("日本の組織や利用者が標的なのか、乗っ取られた側なのか"),
+  both_roles: tc("配布とC2の両方に載っている理由と、運用者が同じか"),
+  mixed: tc("複数の環境向けのファイルを置く目的と、想定される標的"),
+  unnamed: tc("分類名のないファイルや通信が何か"),
+  case: tc("過去の案件との共通点が、実際の関連を示すか"),
+  alike: tc("似た構成のホストが同じ運用者のものか"),
+  role: tc("このホストの役割と、関連するインフラ"),
+  theme_japan: tc("日本に関係する掲載に、共通する手口や配布元があるか"),
+  theme_past: tc("過去の案件と設定、証明書、配布元が共通するか"),
+  theme_surge: tc("増加は1つの攻撃活動によるものか、多数の利用者によるものか"),
+  theme_cluster: tc("置かれているファイルは何で、運用者は1者か"),
+  theme_kev: tc("悪用した攻撃の配布元やC2が、手元のフィードにあるか"),
+};
+
+export function huntNote(n: HuntNote): string {
+  const note = HUNT_NOTES[n.code];
+  return note ? note({ n: n.n ?? 0, text: n.text ?? "" }) : n.code;
+}
+
+export function huntAsk(n: HuntNote): string {
+  return HUNT_ASKS[n.code] ?? n.code;
+}

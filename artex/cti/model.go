@@ -111,7 +111,9 @@ type Case struct {
 	// lets values found in them be looked up at the sources.
 	SharePrivate bool `json:"share_private"`
 	// FetchSample gets the file behind a target hash from MalwareBazaar.
-	FetchSample  bool       `json:"fetch_sample,omitempty"`
+	FetchSample bool `json:"fetch_sample,omitempty"`
+	// Playbook is the reviewed procedure that guides the agent.
+	Playbook     string     `json:"playbook,omitempty"`
 	Schedule     string     `json:"schedule"`
 	DueAt        *time.Time `json:"due_at,omitempty"`
 	Round        int        `json:"round"`

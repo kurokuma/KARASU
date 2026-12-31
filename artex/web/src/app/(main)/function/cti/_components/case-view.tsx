@@ -248,6 +248,18 @@ function Summary({
               <ScheduleOptions />
             </NativeSelect>
           </div>
+          {d.status === "complete" && d.concluded_round === d.round && (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={busy}
+              onClick={() =>
+                void run(() => cti.draftPlaybook(d.id), tc("手順書案を作りました。手順書の画面で確認してください。"))
+              }
+            >
+              {tc("手順書案を作る")}
+            </Button>
+          )}
           {d.parent && (
             <Button variant="outline" size="sm" onClick={() => open(d.parent ?? "")}>
               {tc("分岐元の案件を開く")}

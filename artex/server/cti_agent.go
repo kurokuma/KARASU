@@ -300,8 +300,13 @@ func (c ctiSession) overview(ctx context.Context) (any, error) {
 			usable = append(usable, map[string]any{"source": p.Key, "kinds": p.Kinds, "ready": c.r.ready(p)})
 		}
 	}
+	playbook, err := c.r.playbookFor(ctx, d.Case)
+	if err != nil {
+		return nil, err
+	}
 	return map[string]any{
-		"role": c.phase, "question": d.Question, "target": d.Target, "status": d.Status, "round": d.Round, "window_hours": d.Window,
+		"playbook": playbook,
+		"role":     c.phase, "question": d.Question, "target": d.Target, "status": d.Status, "round": d.Round, "window_hours": d.Window,
 		"sources": usable, "unfinished_sources": d.Gaps,
 		"remaining": map[string]any{"lookups": max(0, d.Budget.Calls-d.Calls), "seconds": int(max(0, d.Remaining()).Seconds()), "max_depth": d.Budget.Depth},
 		"runs":      runs, "hidden_private_runs": hidden, "samples": samples, "sample_count": len(d.Samples),

@@ -5,7 +5,7 @@ License:  GNU Affero General Public License v3.0 (LICENSE); web/ keeps its own M
 
 Changed in December 2026: a threat-intelligence module was added.
   cti/, agent/cti.go, server/cti*.go, db/migrations/0037_cti.sql, 0038_cti_usage.sql,
-  0039_cti_yara.sql, 0040_cti_feeds.sql,
+  0039_cti_yara.sql, 0040_cti_feeds.sql, 0041_cti_hunt.sql,
   web/src/app/(main)/function/cti/, web/src/i18n/locales/ja.json
 Small changes connect it to the existing code: agent/chat.go, db/secrets.go,
 server/assembly.go, server/orchestration.go, server/server.go,

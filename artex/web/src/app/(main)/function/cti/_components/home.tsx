@@ -13,7 +13,9 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { CtiCase, CtiSettings } from "../_lib/api";
 import { label, tc } from "../_lib/text";
 import { NewsCard } from "./feeds";
+import { HuntPanel } from "./hunt";
 import { NewCase } from "./new-case";
+import { PlaybookPanel } from "./playbooks";
 import { SearchPanel } from "./search";
 import { SettingsPanel } from "./settings";
 import { Nothing, State, Time, ZoneSelect } from "./shared";
@@ -109,9 +111,11 @@ export function Home({
         </Button>
       </div>
       <Tabs value={tab} onValueChange={(v) => setTab(String(v))}>
-        <TabsList>
+        <TabsList className="max-w-full justify-start overflow-x-auto overflow-y-hidden">
           <TabsTrigger value="overview">{tc("ダッシュボード")}</TabsTrigger>
           <TabsTrigger value="cases">{tc("調査案件")}</TabsTrigger>
+          <TabsTrigger value="hunt">{tc("調査候補")}</TabsTrigger>
+          <TabsTrigger value="playbooks">{tc("手順書")}</TabsTrigger>
           <TabsTrigger value="search">{tc("横断検索")}</TabsTrigger>
           <TabsTrigger value="settings">{tc("設定")}</TabsTrigger>
         </TabsList>
@@ -162,6 +166,12 @@ export function Home({
               <CaseTable cases={shown} open={open} />
             </CardContent>
           </Card>
+        </TabsContent>
+        <TabsContent value="hunt" className="mt-4">
+          {tab === "hunt" && <HuntPanel settings={settings} open={open} />}
+        </TabsContent>
+        <TabsContent value="playbooks" className="mt-4">
+          {tab === "playbooks" && <PlaybookPanel open={open} />}
         </TabsContent>
         <TabsContent value="search" className="mt-4">
           <SearchPanel open={open} />

@@ -39,6 +39,8 @@ type ctiRunner struct {
 	analyzer  string // socket of the isolated analyzer, "" without one
 	feedBusy  sync.Mutex
 	feedWake  chan struct{}
+	huntBusy  sync.Mutex
+	huntTried time.Time
 
 	mu      sync.Mutex
 	running map[string]context.CancelFunc

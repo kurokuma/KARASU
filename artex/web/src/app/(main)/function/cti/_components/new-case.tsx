@@ -2,6 +2,8 @@
 
 import * as React from "react";
 
+import { useQuery } from "@tanstack/react-query";
+
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -40,20 +42,35 @@ export function Check({
   );
 }
 
+// CaseStart fills the form from a candidate or a theme.
+export interface CaseStart {
+  question: string;
+  target: string;
+  hunt?: string;
+  hunt_host?: string;
+}
+
 export function NewCase({
   settings,
   parent,
+  start,
   onClose,
   onCreated,
 }: {
   settings: CtiSettings;
   parent?: CtiCase;
+  start?: CaseStart;
   onClose: () => void;
   onCreated: (c: CtiCase) => void;
 }) {
   const [mode, setMode] = React.useState<"target" | "sample">("target");
-  const [question, setQuestion] = React.useState("");
-  const [target, setTarget] = React.useState(parent?.target.raw ?? "");
+  const first = { question: "", target: parent?.target.raw ?? "", ...start };
+  const [question, setQuestion] = React.useState(first.question);
+  const [target, setTarget] = React.useState(first.target);
+  const [playbook, setPlaybook] = React.useState("");
+  const playbooks = useQuery({ queryKey: ["cti", "playbooks"], queryFn: cti.playbooks }).data?.filter(
+    (p) => p.status === "reviewed",
+  );
   const [branch, setBranch] = React.useState("");
   const [sample, setSample] = React.useState<File | null>(null);
   const [sources, setSources] = React.useState(() =>
@@ -83,6 +100,8 @@ export function NewCase({
         budget,
         window: windowHours,
         ...(mode === "target" ? { target } : {}),
+        ...(analyze && playbook ? { playbook } : {}),
+        ...(start?.hunt && target.trim() === start.target ? { hunt: start.hunt, hunt_host: start.hunt_host } : {}),
         ...(parent ? { parent: parent.id, branch } : {}),
       };
       onCreated(await cti.create(body, mode === "sample" ? sample : null));
@@ -180,6 +199,18 @@ export function NewCase({
                 <span className="ml-2 text-muted-foreground text-xs">{tc("使えるLLM設定がありません")}</span>
               )}
             </Check>
+            {analyze && playbooks && playbooks.length > 0 && (
+              <Field title={tc("参考にする手順書")}>
+                <NativeSelect value={playbook} onChange={(e) => setPlaybook(e.target.value)}>
+                  <NativeSelectOption value="">{tc("使わない")}</NativeSelectOption>
+                  {playbooks.map((p) => (
+                    <NativeSelectOption key={p.id} value={p.id}>
+                      {p.title}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+              </Field>
+            )}
             <Check checked={share} onChange={setShare}>
               {tc("取り込んだファイルと検体の解析結果をLLMに渡し、そこにあった値を情報源へ照会してよい")}
             </Check>

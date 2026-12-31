@@ -22,6 +22,7 @@ export interface CtiCase {
   analyze: boolean;
   share_private: boolean;
   fetch_sample?: boolean;
+  playbook?: string;
   schedule: string;
   due_at?: string;
   round: number;
@@ -195,6 +196,98 @@ export interface FeedNews {
   first: string;
 }
 
+export interface HuntNote {
+  code: string;
+  n?: number;
+  text?: string;
+  points?: number;
+}
+
+export interface HuntHost {
+  host: string;
+  kind: string;
+  question?: string;
+  files: number;
+  types: string[];
+  labels: string[];
+  tags: string[];
+  feeds: string[];
+  c2: boolean;
+  entries: number;
+  older: number;
+  first: string;
+  last: string;
+  examples: string[];
+  alike: number;
+  like: string[];
+  cases: string[];
+  priority: number;
+  certainty: string;
+  japan: boolean;
+  reasons: HuntNote[];
+  against: HuntNote[];
+  ask: HuntNote[];
+  left?: string;
+}
+
+export interface Theme {
+  code: string;
+  text?: string;
+  n: number;
+  before: number;
+  hosts: string[];
+  cases: string[];
+  feeds: string[];
+  japan: number;
+  against: HuntNote[];
+  ask: HuntNote[];
+}
+
+export interface Hunt {
+  daily: boolean;
+  auto: number;
+  imported: number;
+  runs: {
+    id: string;
+    trigger: string;
+    at: string;
+    entries: number;
+    hosts: number;
+    picks: HuntHost[];
+    runners: HuntHost[];
+    left: Record<string, number>;
+    themes: Theme[];
+    decisions: { host: string; decision: string; reviewer: string; reason?: string; case?: string; created: string }[];
+  }[];
+}
+
+interface HuntScore {
+  picks: number;
+  adopted: number;
+  confirmed: number;
+  hours: number;
+}
+
+export interface HuntReplay {
+  basis: string;
+  days: { at: string; entries: number; picks: string[] }[];
+  rules: HuntScore;
+  newest: HuntScore;
+  cut: boolean;
+}
+
+export interface Playbook {
+  id: string;
+  previous?: string;
+  case: string;
+  kind: string;
+  status: string;
+  title: string;
+  body: string;
+  author: string;
+  created: string;
+}
+
 export interface CaseDetail extends CtiCase {
   runs: Run[];
   diffs: Diff[];
@@ -272,6 +365,19 @@ export const cti = {
   enableFeed: (key: string, enabled: boolean) => json(`/feeds/${encodeURIComponent(key)}`, "PATCH", { enabled }),
   refreshFeed: (key: string) => json(`/feeds/${encodeURIComponent(key)}/refresh`, "POST"),
   search: (q: string) => json<SearchResult>(`/search?q=${encodeURIComponent(q)}`),
+  hunt: () => json<Hunt>("/hunt"),
+  setHunt: (v: { daily?: boolean; auto?: number }) => json<Hunt>("/hunt", "PUT", v),
+  runHunt: () => json("/hunt/run", "POST"),
+  decideHunt: (id: string, v: object) => json(`/hunt/${encodeURIComponent(id)}/decisions`, "POST", v),
+  importHunt: (file: File) => {
+    const f = new FormData();
+    f.set("file", file);
+    return json<{ items: number; error_count: number }>("/hunt/imports", "POST", f);
+  },
+  replayHunt: (days: number, basis: string) => json<HuntReplay>(`/hunt/replay?days=${days}&basis=${basis}`),
+  playbooks: () => json<{ playbooks: Playbook[] }>("/playbooks").then((v) => v.playbooks),
+  savePlaybook: (id: string, v: object) => json<Playbook>(`/playbooks/${encodeURIComponent(id)}`, "POST", v),
+  draftPlaybook: (id: string) => json<Playbook>(at(id, "/playbook"), "POST"),
   attack: (q: string) =>
     json<{ techniques: Technique[] }>(`/attack?q=${encodeURIComponent(q)}`).then((v) => v.techniques),
   cases: () => json<{ cases: CtiCase[] }>("/cases").then((v) => v.cases),
