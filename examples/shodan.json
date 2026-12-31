@@ -1,0 +1,18 @@
+{
+  "source": "shodan",
+  "status": "success",
+  "collected_at": "2026-12-30T01:30:00Z",
+  "ip_str": "192.0.2.10",
+  "data": [
+    {
+      "transport": "tcp",
+      "port": 80,
+      "timestamp": "2026-12-30T01:20:00Z"
+    },
+    {
+      "transport": "tcp",
+      "port": 443,
+      "timestamp": "2026-12-30T01:20:00Z"
+    }
+  ]
+}

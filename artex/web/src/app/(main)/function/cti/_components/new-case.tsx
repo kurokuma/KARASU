@@ -1,0 +1,220 @@
+"use client";
+
+import * as React from "react";
+
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Textarea } from "@/components/ui/textarea";
+
+import { type CtiCase, type CtiSettings, cti } from "../_lib/api";
+import { note, tc } from "../_lib/text";
+import { Field, useAction } from "./shared";
+
+export function Check({
+  checked,
+  onChange,
+  children,
+  disabled,
+}: {
+  checked: boolean;
+  onChange: (v: boolean) => void;
+  children: React.ReactNode;
+  disabled?: boolean;
+}) {
+  return (
+    <Label className="flex items-start gap-2 font-normal leading-snug">
+      <Checkbox checked={checked} disabled={disabled} onCheckedChange={(v) => onChange(v === true)} />
+      <span>{children}</span>
+    </Label>
+  );
+}
+
+export function NewCase({
+  settings,
+  parent,
+  onClose,
+  onCreated,
+}: {
+  settings: CtiSettings;
+  parent?: CtiCase;
+  onClose: () => void;
+  onCreated: (c: CtiCase) => void;
+}) {
+  const [mode, setMode] = React.useState<"target" | "sample">("target");
+  const [question, setQuestion] = React.useState("");
+  const [target, setTarget] = React.useState(parent?.target.raw ?? "");
+  const [branch, setBranch] = React.useState("");
+  const [sample, setSample] = React.useState<File | null>(null);
+  const [sources, setSources] = React.useState(() =>
+    settings.sources.filter((s) => !s.needs_key || s.configured).map((s) => s.key),
+  );
+  const [analyze, setAnalyze] = React.useState(settings.llm);
+  const [share, setShare] = React.useState(false);
+  const [schedule, setSchedule] = React.useState("off");
+  const [budget, setBudget] = React.useState(settings.default_budget);
+  const [windowHours, setWindowHours] = React.useState(24);
+  const { busy, run } = useAction();
+
+  const ready =
+    question.trim() && sources.length > 0 && (mode === "sample" ? sample : target.trim()) && (!parent || branch.trim());
+
+  const submit = () =>
+    run(async () => {
+      const body = {
+        question,
+        sources,
+        analyze,
+        share_private: share,
+        schedule,
+        budget,
+        window: windowHours,
+        ...(mode === "target" ? { target } : {}),
+        ...(parent ? { parent: parent.id, branch } : {}),
+      };
+      onCreated(await cti.create(body, mode === "sample" ? sample : null));
+    });
+
+  const limits: [keyof typeof budget, string, number, number][] = [
+    ["minutes", tc("時間（分）"), 1, 1440],
+    ["calls", tc("外部照会の回数"), 0, 10000],
+    ["depth", tc("関連をたどる深さ"), 0, 5],
+    ["turns", tc("Agentの手数"), 1, 200],
+  ];
+
+  return (
+    <Dialog open onOpenChange={(v) => !v && !busy && onClose()}>
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>{parent ? tc("分岐して調査") : tc("新しい調査案件")}</DialogTitle>
+          <DialogDescription>
+            {tc("作成すると、情報収集から検体解析、分析、検証、報告まで自動で進みます。")}
+          </DialogDescription>
+        </DialogHeader>
+        <div className="space-y-4">
+          <Field title={tc("調べたいこと")}>
+            <Textarea
+              value={question}
+              maxLength={4000}
+              onChange={(e) => setQuestion(e.target.value)}
+              placeholder={tc("例: このサーバーの役割と、関連するインフラを確認したい")}
+            />
+          </Field>
+          {parent && (
+            <Field title={tc("分岐の理由")}>
+              <Input value={branch} maxLength={1000} onChange={(e) => setBranch(e.target.value)} />
+            </Field>
+          )}
+          <Field title={tc("入力の種類")}>
+            <NativeSelect value={mode} onChange={(e) => setMode(e.target.value as "target" | "sample")}>
+              <NativeSelectOption value="target">{tc("IP・ドメイン・URL・SHA-256")}</NativeSelectOption>
+              <NativeSelectOption value="sample">{tc("検体ファイル")}</NativeSelectOption>
+            </NativeSelect>
+          </Field>
+          {mode === "target" ? (
+            <Field title={tc("対象")} hint={tc("URLには接続しません。ホスト名だけを情報源に照会します。")}>
+              <Input value={target} maxLength={4000} onChange={(e) => setTarget(e.target.value)} spellCheck={false} />
+            </Field>
+          ) : (
+            <Field
+              title={tc("検体ファイル")}
+              hint={tc(
+                "PE、ELF、APK、PCAPに対応（32MBまで）。検体は実行しません。ハッシュ値は選んだ情報源に照会します。",
+              )}
+            >
+              <Input type="file" onChange={(e) => setSample(e.target.files?.[0] ?? null)} />
+            </Field>
+          )}
+          <fieldset className="space-y-2">
+            <legend className="mb-2 font-medium text-sm">{tc("情報源")}</legend>
+            {settings.sources.map((s) => (
+              <Check
+                key={s.key}
+                checked={sources.includes(s.key)}
+                disabled={s.needs_key && !s.configured}
+                onChange={(v) => setSources(v ? [...sources, s.key] : sources.filter((x) => x !== s.key))}
+              >
+                {s.name}
+                <span className="ml-2 text-muted-foreground text-xs">{note(s.key)}</span>
+                {s.needs_key && !s.configured && (
+                  <span className="ml-2 text-muted-foreground text-xs">{tc("APIキー未設定")}</span>
+                )}
+              </Check>
+            ))}
+          </fieldset>
+          <fieldset className="space-y-2">
+            <legend className="mb-2 font-medium text-sm">{tc("分析")}</legend>
+            <Check checked={analyze} disabled={!settings.llm} onChange={setAnalyze}>
+              {tc("Agentに分析と検証をさせる")}
+              {!settings.llm && (
+                <span className="ml-2 text-muted-foreground text-xs">{tc("使えるLLM設定がありません")}</span>
+              )}
+            </Check>
+            <Check checked={share} onChange={setShare}>
+              {tc("取り込んだファイルと検体の解析結果をLLMに渡し、そこにあった値を情報源へ照会してよい")}
+            </Check>
+          </fieldset>
+          <Field title={tc("定期再調査")}>
+            <NativeSelect value={schedule} onChange={(e) => setSchedule(e.target.value)}>
+              <ScheduleOptions />
+            </NativeSelect>
+          </Field>
+          <details>
+            <summary className="cursor-pointer text-sm">{tc("上限と比較条件")}</summary>
+            <div className="mt-3 grid grid-cols-2 gap-3">
+              {limits.map(([key, title, min, max]) => (
+                <Field key={key} title={title}>
+                  <Input
+                    type="number"
+                    min={min}
+                    max={max}
+                    value={budget[key]}
+                    onChange={(e) => setBudget({ ...budget, [key]: Number(e.target.value) })}
+                  />
+                </Field>
+              ))}
+              <Field title={tc("同時期とみなす時間差（時間）")}>
+                <Input
+                  type="number"
+                  min={1}
+                  max={8760}
+                  value={windowHours}
+                  onChange={(e) => setWindowHours(Number(e.target.value))}
+                />
+              </Field>
+            </div>
+          </details>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" disabled={busy} onClick={onClose}>
+            {tc("閉じる")}
+          </Button>
+          <Button disabled={busy || !ready} onClick={() => void submit()}>
+            {tc("調査を開始")}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export function ScheduleOptions() {
+  return (
+    <>
+      <NativeSelectOption value="off">{tc("しない")}</NativeSelectOption>
+      <NativeSelectOption value="24h">{tc("毎日")}</NativeSelectOption>
+      <NativeSelectOption value="7d">{tc("7日ごと")}</NativeSelectOption>
+      <NativeSelectOption value="30d">{tc("30日ごと")}</NativeSelectOption>
+    </>
+  );
+}

@@ -39,10 +39,13 @@ function placeholders(s) {
 
 const allKeys = new Set(dictionaries.flatMap(([, dict]) => Object.keys(dict)));
 const errors = [];
+// Locales that cover only part of the interface; the rest falls back to English.
+const partial = new Set(["ja.json"]);
 if (!dictionaries.length) errors.push("No locale dictionaries found");
 for (const [name, dict] of dictionaries) {
   for (const key of new Set([...allKeys, ...calls.keys()])) {
     if (!Object.hasOwn(dict, key)) {
+      if (partial.has(name)) continue;
       errors.push(`${name}: missing ${JSON.stringify(key)} (${calls.get(key) ?? "dictionary parity"})`);
       continue;
     }
@@ -55,6 +58,23 @@ for (const [name, dict] of dictionaries) {
   }
   console.log(`i18n: ${calls.size} literal keys checked against ${Object.keys(dict).length} ${name} entries`);
 }
+// The threat-intelligence pages use Japanese keys with their own English file.
+const ctiDir = join(root, "src/app/(main)/function/cti");
+const ctiEnglish = JSON.parse(readFileSync(join(ctiDir, "_lib/en.json"), "utf8"));
+const ctiKeys = new Set(
+  files
+    .filter((file) => file.startsWith(ctiDir))
+    .flatMap((file) => literalTranslationKeys(file, readFileSync(file, "utf8"), "tc")),
+);
+for (const key of ctiKeys) {
+  if (!ctiEnglish[key]) errors.push(`cti/en.json: missing ${JSON.stringify(key)}`);
+  else if (placeholders(ctiEnglish[key]) !== placeholders(key))
+    errors.push(`cti/en.json: placeholder mismatch for ${key}`);
+}
+for (const key of Object.keys(ctiEnglish)) {
+  if (!ctiKeys.has(key)) errors.push(`cti/en.json: unused ${JSON.stringify(key)}`);
+}
+console.log(`i18n: ${ctiKeys.size} threat-intelligence keys checked`);
 if (errors.length) {
   console.error(errors.join("\n"));
   process.exit(1);

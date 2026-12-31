@@ -2943,5 +2943,6 @@
   "Last completed pass: {time}": "上次完成整理：{time}",
   "Configure an available LLM profile to run Dreamer.": "請配置可用的 LLM 以執行 Dreamer。",
   "The last attempt did not complete. It will retry within the normal limits.": "上次嘗試未完成，將按常規頻率和額度重試。",
-  "View Dreamer candidates": "檢視 Dreamer 候選"
+  "View Dreamer candidates": "檢視 Dreamer 候選",
+  "Threat Intelligence": "威脅情資"
 }

@@ -91,7 +91,7 @@ func chatWorkDirSpec(workDir string) string {
 // orchestrator that dispatches work through platform/task tools instead of
 // running shell, file, or HTTP tools itself.
 func isOrchestrationChatAgent(agentKey string) bool {
-	return agentKey == "auto"
+	return agentKey == "auto" || agentKey == CTIAgentKey
 }
 
 // chatSystem renders the DB-managed prompt body for agentKey. Custom agents have
@@ -127,6 +127,9 @@ func assembleChatTools(ctx context.Context, agentKey, workDir, proxyAddr, proxyC
 		base = slices.DeleteFunc(base, func(t actool.CoreTool) bool { return t.Name() == "Bash" })
 	}
 	tools, def, cleanup := AugmentTools(ctx, agentKey, base)
+	if agentKey == CTIAgentKey {
+		return ctiToolsOnly(tools), DeferredInfo{}, cleanup
+	}
 	if !isOrchestrationChatAgent(agentKey) && agentKey != "reporter" && !noSandbox {
 		tools = withWebFetch(ctx, tools, proxyAddr, proxyCACert) // WebFetch: routed through the recording proxy for tracing; loads the proxy CA to verify MITM-resigned HTTPS certificates; every redirect hop is gated
 	}
@@ -180,7 +183,7 @@ func sessionDirInside(workDir, sessionWorkDir string) bool {
 func (c *ChatAgent) Chat(ctx context.Context, agentKey, sessionID, message string, maxTurns int, maxDuration time.Duration, webSearch bool, emit func(db.Activity)) (string, error) {
 	// gate the global web-search opts by this agent's own flag (reporter is always read-only).
 	ws := c.webSearch
-	if !webSearch || agentKey == "reporter" {
+	if !webSearch || agentKey == "reporter" || agentKey == CTIAgentKey {
 		ws.Enabled = false
 	}
 

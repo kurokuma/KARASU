@@ -53,7 +53,7 @@ func wireAgentAugment(pg *db.DB, skillDir string, hostTools func(context.Context
 		serverTools := map[string][]string{} // server name → its tool names
 		var allNames, globalNames []string
 		globalSet := map[string]bool{}
-		if agentKey != "auto" {
+		if agentKey != "auto" && agentKey != agent.CTIAgentKey {
 			if names, _ := pg.AgentSkillNames(a.ID); len(names) > 0 {
 				nameSet := make(map[string]bool, len(names))
 				for _, n := range names {

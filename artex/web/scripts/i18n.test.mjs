@@ -165,6 +165,14 @@ test("existing English and Turkish preferences and formatting are preserved", ()
   assert.equal(load({ languages: ["tr-TR"] }).api.locale, "tr");
 });
 
+test("Japanese is detected and falls back to English for untranslated text", () => {
+  for (const tag of ["ja", "ja-JP"]) assert.equal(load({ languages: [tag] }).api.locale, "ja");
+  const { api } = load({ saved: "ja" });
+  assert.equal(api.intlLocale, "ja-JP");
+  assert.equal(api.t("Threat Intelligence"), "脅威インテリジェンス");
+  assert.equal(api.t("Not translated yet"), "Not translated yet");
+});
+
 test("switching persists the existing storage key and reloads once", () => {
   const state = load();
   state.api.setLocale("en");

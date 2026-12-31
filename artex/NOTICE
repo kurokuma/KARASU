@@ -1,0 +1,20 @@
+This is a modified version of ARTEX.
+
+Upstream: https://github.com/BaaRai/ARTEX, commit 1418228fc374b9df6bcb2fa1dded695571bf7ceb (v0.7.2)
+License:  GNU Affero General Public License v3.0 (LICENSE); web/ keeps its own MIT license (web/LICENSE)
+
+Changed in December 2026: a threat-intelligence module was added.
+  cti/, agent/cti.go, server/cti*.go, db/migrations/0037_cti.sql, 0038_cti_usage.sql,
+  0039_cti_yara.sql, 0040_cti_feeds.sql,
+  web/src/app/(main)/function/cti/, web/src/i18n/locales/ja.json
+Small changes connect it to the existing code: agent/chat.go, db/secrets.go,
+server/assembly.go, server/orchestration.go, server/server.go,
+web/src/navigation/sidebar/sidebar-items.ts, web/src/i18n/, web/scripts/,
+docker-compose.yml, Dockerfile, .env.example, go.mod, go.sum, README.md,
+scripts/verify.sh and two links in docs/.
+Removed: .github/, .mailmap, CONTRIBUTING*.md, docker-compose.bench.yml,
+scripts/test-bot-context.sh and scripts/test-verify.sh.
+Added library: github.com/glaslos/tlsh v0.4.0 (Apache-2.0).
+
+If other people use this version over a network, section 13 of the AGPL requires
+that they can get its source. Set ARTEX_SOURCE_URL to the place where it is published.

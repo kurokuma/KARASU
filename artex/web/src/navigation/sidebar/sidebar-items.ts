@@ -14,6 +14,7 @@ import {
   MessageSquare,
   Network,
   Plug,
+  Radar,
   Radio,
   ScrollText,
   Send,
@@ -84,6 +85,11 @@ export const sidebarItems: NavGroup[] = [
       { id: "sync", title: t("Asset Sync"), url: "/function/sync", icon: FolderSync },
       { id: "workspace", title: t("Workspace"), url: "/function/workspace", icon: FolderOpen },
     ],
+  },
+  {
+    id: 7,
+    label: t("Threat Intelligence"),
+    items: [{ id: "cti", title: t("Threat Intelligence"), url: "/function/cti", icon: Radar }],
   },
   {
     id: 3,

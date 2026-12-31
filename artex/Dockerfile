@@ -337,6 +337,8 @@ RUN chmod 0711 /app \
 # when the container runs without docker-compose.yml's no-new-privileges.
 RUN find / -xdev -perm /6000 -type f -exec chmod a-s {} +
 COPY skills/ /app/skills/
+# server/cti_yara.go matches samples with the yara module of bbot's environment.
+RUN /opt/bbot/bin/python -I -c 'import yara; yara.compile(source="import \"pe\" import \"console\" rule r { condition: true }")'
 # Declared last: an ARG is part of the cache key of every RUN after it, and the
 # revision changes on each commit, so declaring it earlier rebuilt the whole stage.
 ARG ARTEX_VERSION=dev

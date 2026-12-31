@@ -60,7 +60,8 @@ func TestSecretBoxCrypto(t *testing.T) {
 type secretRows struct{ llm, mcp, cred, ch, task int64 }
 
 var plainSecrets = []string{"sk-plain-llm", "mcp-plain-tok", "plain-pass", "hook-plain-secret", "llmproxy-plain-pass",
-	"dnslog-plain", "brave-plain", "tavily-plain", "keenable-plain", "wsproxy-plain-pass", "gproxy-plain-pass", "echo-plain-token"}
+	"dnslog-plain", "brave-plain", "tavily-plain", "keenable-plain", "wsproxy-plain-pass", "gproxy-plain-pass", "echo-plain-token",
+	"cti-shodan-plain", "cti-censys-plain", "cti-vt-plain", "cti-threatfox-plain"}
 
 // secretSettingValues are the secret settings written by the fixture, one per
 // secretSettingKeys entry.
@@ -72,11 +73,15 @@ var secretSettingValues = map[string]string{
 	"web_search_proxy":        "socks5://u:wsproxy-plain-pass@ws.example:1080",
 	"global_proxy":            "http://u:gproxy-plain-pass@gp.example:3128",
 	"proxy_check_url":         "https://echo.example/ip?token=echo-plain-token",
+	"cti_shodan_api_key":      "cti-shodan-plain",
+	"cti_censys_token":        "cti-censys-plain",
+	"cti_virustotal_api_key":  "cti-vt-plain",
+	"cti_threatfox_auth_key":  "cti-threatfox-plain",
 }
 
 const llmProxyPlain = "http://u:llmproxy-plain-pass@llm-proxy.example:3128"
 
-const deleteSecretSettings = `DELETE FROM settings WHERE key IN ('brave_search_api_key','tavily_search_api_key','keenable_search_api_key','web_search_proxy','global_proxy','dnslog_config','proxy_check_url')`
+const deleteSecretSettings = `DELETE FROM settings WHERE key IN ('brave_search_api_key','tavily_search_api_key','keenable_search_api_key','web_search_proxy','global_proxy','dnslog_config','proxy_check_url','cti_shodan_api_key','cti_censys_token','cti_virustotal_api_key','cti_threatfox_auth_key')`
 
 // secretFixture writes one secret to each location, through the db API or, for
 // a legacy database, as raw plaintext SQL.

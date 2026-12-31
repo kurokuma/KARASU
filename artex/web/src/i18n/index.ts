@@ -11,19 +11,21 @@
 // To translate the UI into another language, add locales/<code>.json and register it below.
 
 import fr from "./locales/fr.json";
+import ja from "./locales/ja.json";
 import ptBR from "./locales/pt-BR.json";
 import tr from "./locales/tr.json";
 import vi from "./locales/vi.json";
 import zhCN from "./locales/zh-CN.json";
 import zhTW from "./locales/zh-TW.json";
 
-export type Locale = "tr" | "en" | "fr" | "pt-BR" | "zh-CN" | "zh-TW" | "vi";
+export type Locale = "ja" | "tr" | "en" | "fr" | "pt-BR" | "zh-CN" | "zh-TW" | "vi";
 
 // Used when nothing is saved and the browser language is not one of LOCALES,
 // and for the static prerender, which has no browser.
 export const DEFAULT_LOCALE: Locale = "en";
 
 export const LOCALES: { code: Locale; label: string }[] = [
+  { code: "ja", label: "日本語" },
   { code: "tr", label: "Türkçe" },
   { code: "en", label: "English" },
   { code: "fr", label: "Français" },
@@ -36,6 +38,8 @@ export const LOCALES: { code: Locale; label: string }[] = [
 const STORAGE_KEY = "artex.locale";
 
 const DICTIONARIES: Record<Locale, Record<string, string>> = {
+  // Partial: navigation, sign-in and common words. Other upstream text stays English.
+  ja: ja as Record<string, string>,
   tr: tr as Record<string, string>,
   en: {},
   fr: fr as Record<string, string>,
@@ -46,6 +50,7 @@ const DICTIONARIES: Record<Locale, Record<string, string>> = {
 };
 
 const INTL_LOCALES: Record<Locale, string> = {
+  ja: "ja-JP",
   tr: "tr-TR",
   en: "en-US",
   fr: "fr-FR",

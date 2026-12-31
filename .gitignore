@@ -1,0 +1,16 @@
+# 認証情報と手元の設定
+.env
+.local/
+*.key
+*.pem
+credentials.env
+
+# 作業用
+.eval/
+.upstream/
+.claude/
+*.log
+*.dump
+*.bak
+__pycache__/
+node_modules/

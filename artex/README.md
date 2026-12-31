@@ -83,6 +83,16 @@ docker compose logs artex | grep "Setup token"
 
 ---
 
+## Threat intelligence (this fork)
+
+This fork adds **Threat Intelligence** to the sidebar: one address, domain, URL, hash or sample
+starts a case that collects evidence (free sources first: Shodan InternetDB, urlscan.io, RDAP, crt.sh,
+abuse.ch; VirusTotal, Censys and Shodan with a key, kept within their free allowance),
+inspects samples, follows related addresses, lets an agent analyze and verify with line-level
+citations, and writes a report. The agent gets the case tools only: no shell, no browser, no scan.
+Save the API keys under **Threat Intelligence > Settings**. Samples are never run. See [NOTICE](NOTICE)
+for the changed files and `ARTEX_SOURCE_URL` in `.env.example` for the source offer (AGPL-3.0).
+
 ## Multi-provider workers
 
 In **System → LLM**, configure the profiles you want to use. In **System → Settings**,

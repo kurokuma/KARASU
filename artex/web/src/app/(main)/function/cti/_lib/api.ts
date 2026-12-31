@@ -1,0 +1,313 @@
+import { ApiError, apiFetch, errorMessage } from "@/lib/api-fetch";
+
+export interface Budget {
+  minutes: number;
+  calls: number;
+  depth: number;
+  turns: number;
+}
+
+export interface CtiCase {
+  id: string;
+  parent?: string;
+  branch?: string;
+  question: string;
+  target: { kind: string; raw: string; value: string; unicode?: string };
+  status: string;
+  stage: string;
+  reason: string;
+  sources: string[];
+  window: number;
+  budget: Budget;
+  analyze: boolean;
+  share_private: boolean;
+  schedule: string;
+  due_at?: string;
+  round: number;
+  calls: number;
+  spent_seconds: number;
+  last_change?: string;
+  conclusion?: string;
+  concluded_round?: number;
+  conclusion_refs?: Ref[];
+  agent_error?: string;
+  created: string;
+  updated: string;
+}
+
+export interface Ref {
+  run: string;
+  line: number;
+}
+
+export interface Fact {
+  line: number;
+  kind: string;
+  value: string;
+  relation: string;
+  observed?: string;
+  detail?: string;
+}
+
+export interface Observation {
+  line: number;
+  ip: string;
+  transport: string;
+  port: number;
+  observed?: string;
+  result: string;
+  service?: string;
+  certificate?: string;
+  host?: string;
+  original?: string;
+  translation_ja?: string;
+}
+
+export interface Run {
+  id: string;
+  source: string;
+  query: string;
+  name?: string;
+  hash: string;
+  status: string;
+  reason?: string;
+  round: number;
+  imported: boolean;
+  private: boolean;
+  valid: boolean;
+  collected: string;
+  created: string;
+  coverage: { scope?: string; completion?: string; site?: string; gaps?: string };
+  errors?: { line: number; code: string }[];
+  rows?: Observation[];
+  facts?: Fact[];
+  row_count: number;
+  fact_count: number;
+}
+
+export interface Diff {
+  ip: string;
+  transport: string;
+  port: number;
+  state: string;
+  delta_hours?: number;
+  hits: (Observation & { run: string; source: string })[];
+}
+
+export interface Finding {
+  id: string;
+  previous?: string;
+  statement: string;
+  alternative: string;
+  state: string;
+  confidence: string;
+  rationale: string;
+  open: string;
+  japan: boolean;
+  author: string;
+  support: Ref[];
+  against: Ref[];
+  techniques?: string[];
+  created: string;
+}
+
+export interface Technique {
+  id: string;
+  name: string;
+  tactics: string[];
+  url: string;
+  description?: string;
+}
+
+export interface RuleFiles {
+  available: boolean;
+  files: { id: string; name: string; rules: number; size: number; enabled: boolean; created: string }[];
+}
+
+export interface Feed {
+  key: string;
+  name: string;
+  home: string;
+  current: boolean;
+  enabled: boolean;
+  needs_key: boolean;
+  hours: number;
+  ready: boolean;
+  due: string;
+  tried?: string;
+  done?: string;
+  status: string;
+  note?: string;
+  items: number;
+  present: number;
+}
+
+export interface FeedMatch {
+  feed: string;
+  match: string;
+  kind: string;
+  value: string;
+  name?: string;
+  detail?: string;
+  seen?: string;
+  first: string;
+  last: string;
+  present: boolean;
+  total: number;
+}
+
+export interface SearchResult {
+  kind: string;
+  value: string;
+  cases: {
+    id: string;
+    question: string;
+    target: string;
+    status: string;
+    updated: string;
+    total: number;
+    places: {
+      where: string;
+      kind?: string;
+      value: string;
+      relation?: string;
+      source?: string;
+      run?: string;
+      line?: number;
+      detail?: string;
+      distance?: number;
+      seen?: string;
+    }[];
+  }[];
+  feeds: FeedMatch[];
+  more: boolean;
+}
+
+export interface FeedNews {
+  case: string;
+  question: string;
+  kind: string;
+  value: string;
+  feed: string;
+  name?: string;
+  listed: string;
+  first: string;
+}
+
+export interface CaseDetail extends CtiCase {
+  runs: Run[];
+  diffs: Diff[];
+  diff_total: number;
+  findings: Finding[];
+  samples: { id: string; hash: string; name: string; size: number; status: string; reason?: string; created: string }[];
+  related: {
+    id: string;
+    question: string;
+    target: string;
+    decision?: string;
+    shared: { kind: string; value: string; cases: number; distance?: number; first?: string; last?: string }[];
+  }[];
+  similar: { a: string; b: string; distance: number }[];
+  techniques: Record<string, Technique>;
+  reviews: { id: string; other: string; decision: string; reviewer: string; reason: string; created: string }[];
+  audit: { action: string; detail?: string; created: string }[];
+  conversations: { id: number; phase: string; created: string }[];
+  gaps: string[];
+  tokens: number;
+}
+
+export interface CtiSettings {
+  sources: {
+    key: string;
+    name: string;
+    kinds: string[];
+    ports: boolean;
+    optional: boolean;
+    needs_key: boolean;
+    configured: boolean;
+    plans: boolean;
+    key_from: string;
+    plan: "free" | "paid";
+    quotas: { period: "hour" | "day" | "month"; limit: number; used: number }[];
+  }[];
+  censys_organization: string;
+  source_url: string;
+  ghidra: boolean;
+  llm: boolean;
+  default_budget: Budget;
+}
+
+async function send(path: string, init?: RequestInit): Promise<Response> {
+  const r = await apiFetch(`/cti${path}`, init);
+  if (!r.ok) throw new ApiError(await errorMessage(r, `${r.status}`), r.status);
+  return r;
+}
+
+async function json<T>(path: string, method = "GET", body?: unknown): Promise<T> {
+  const form = body instanceof FormData;
+  const text = body === undefined ? undefined : JSON.stringify(body);
+  const r = await send(path, {
+    method,
+    body: form ? body : text,
+    headers: form || body === undefined ? undefined : { "Content-Type": "application/json" },
+  });
+  return (await r.json()) as T;
+}
+
+const at = (id: string, rest = "") => `/cases/${encodeURIComponent(id)}${rest}`;
+
+export const cti = {
+  settings: () => json<CtiSettings>("/settings"),
+  saveSettings: (v: { keys?: Record<string, string>; plans?: Record<string, string>; censys_organization?: string }) =>
+    json<CtiSettings>("/settings", "PUT", v),
+  rules: () => json<RuleFiles>("/yara"),
+  addRules: (f: FormData) => json("/yara", "POST", f),
+  enableRules: (id: string, enabled: boolean) => json(`/yara/${encodeURIComponent(id)}`, "PATCH", { enabled }),
+  deleteRules: (id: string) => json(`/yara/${encodeURIComponent(id)}`, "DELETE"),
+  feeds: () => json<{ feeds: Feed[] }>("/feeds").then((v) => v.feeds),
+  feedNews: () => json<{ news: FeedNews[] }>("/feeds/news").then((v) => v.news),
+  enableFeed: (key: string, enabled: boolean) => json(`/feeds/${encodeURIComponent(key)}`, "PATCH", { enabled }),
+  refreshFeed: (key: string) => json(`/feeds/${encodeURIComponent(key)}/refresh`, "POST"),
+  search: (q: string) => json<SearchResult>(`/search?q=${encodeURIComponent(q)}`),
+  attack: (q: string) =>
+    json<{ techniques: Technique[] }>(`/attack?q=${encodeURIComponent(q)}`).then((v) => v.techniques),
+  cases: () => json<{ cases: CtiCase[] }>("/cases").then((v) => v.cases),
+  create: (v: object, sample?: File | null) => {
+    if (!sample) return json<CtiCase>("/cases", "POST", v);
+    const f = new FormData();
+    f.set("case", JSON.stringify(v));
+    f.set("file", sample);
+    return json<CtiCase>("/cases", "POST", f);
+  },
+  get: (id: string) => json<CaseDetail>(at(id)),
+  patch: (id: string, v: object) => json<CtiCase>(at(id), "PATCH", v),
+  act: (id: string, action: string) => json<CtiCase>(at(id, "/action"), "POST", { action }),
+  importFile: (id: string, f: FormData) =>
+    json<{
+      added: boolean;
+      observations: number;
+      facts: number;
+      error_count: number;
+      errors: { line: number; code: string }[] | null;
+    }>(at(id, "/imports"), "POST", f),
+  sample: (id: string, f: FormData) => json<{ added: boolean }>(at(id, "/samples"), "POST", f),
+  finding: (id: string, v: object) => json<Finding>(at(id, "/findings"), "POST", v),
+  review: (id: string, v: object) => json(at(id, "/reviews"), "POST", v),
+  run: (id: string, run: string, offset: number) =>
+    json<{ run: Run; row_count: number; fact_count: number; page: number }>(at(id, `/runs/${run}?offset=${offset}`)),
+  replay: (id: string, run: string) =>
+    json<{ rule: string; at: string; window: number; evidence: string[]; diffs: Diff[] }>(
+      at(id, `/runs/${run}/replay`),
+    ),
+  report: (id: string, query: string) => send(at(id, `/report?${query}`)).then((r) => r.text()),
+  download: async (id: string, path: string) => {
+    const r = await send(at(id, path));
+    const name = /filename="([^"]+)"/.exec(r.headers.get("Content-Disposition") ?? "")?.[1] ?? "download";
+    const url = URL.createObjectURL(await r.blob());
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  },
+};
