@@ -12,6 +12,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 import type { CtiCase, CtiSettings } from "../_lib/api";
 import { label, tc } from "../_lib/text";
+import { AssetsPanel } from "./assets";
 import { NewsCard } from "./feeds";
 import { HuntPanel } from "./hunt";
 import { NewCase } from "./new-case";
@@ -116,6 +117,7 @@ export function Home({
           <TabsTrigger value="overview">{tc("ダッシュボード")}</TabsTrigger>
           <TabsTrigger value="cases">{tc("調査案件")}</TabsTrigger>
           <TabsTrigger value="hunt">{tc("調査候補")}</TabsTrigger>
+          <TabsTrigger value="assets">{tc("自分の資産")}</TabsTrigger>
           <TabsTrigger value="playbooks">{tc("手順書")}</TabsTrigger>
           <TabsTrigger value="search">{tc("横断検索")}</TabsTrigger>
           <TabsTrigger value="settings">{tc("設定")}</TabsTrigger>
@@ -171,6 +173,9 @@ export function Home({
         </TabsContent>
         <TabsContent value="hunt" className="mt-4">
           {tab === "hunt" && <HuntPanel settings={settings} open={open} />}
+        </TabsContent>
+        <TabsContent value="assets" className="mt-4">
+          {tab === "assets" && <AssetsPanel open={open} />}
         </TabsContent>
         <TabsContent value="playbooks" className="mt-4">
           {tab === "playbooks" && <PlaybookPanel open={open} />}

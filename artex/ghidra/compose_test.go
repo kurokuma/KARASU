@@ -84,6 +84,21 @@ func TestComposeOverlayConfigHasInternalNetworkAndHardening(t *testing.T) {
 			t.Errorf("cti-analyzer must not mount %+v", v)
 		}
 	}
+	// The runner of bbot reaches the internet, so it must reach nothing of ARTEX.
+	rc := cfg.Services["cti-recon"]
+	if _, own := rc.Networks["cti-recon-net"]; !own || len(rc.Networks) != 1 || len(rc.Ports) != 0 || len(rc.Environment) != 0 || !rc.ReadOnly || len(rc.CapDrop) != 1 || rc.CapDrop[0] != "ALL" {
+		t.Fatalf("cti-recon is not on its own: %+v", rc)
+	}
+	for name, svc := range cfg.Services {
+		if _, shared := svc.Networks["cti-recon-net"]; shared && name != "cti-recon" {
+			t.Errorf("%s shares the network of cti-recon", name)
+		}
+	}
+	for _, v := range rc.Volumes {
+		if v.Type == "bind" || v.Type == "volume" && v.Source != "cti-recon-run" {
+			t.Errorf("cti-recon must not mount %+v", v)
+		}
+	}
 	ghidraSvc, ok := cfg.Services["ghidra"]
 	if !ok {
 		t.Fatalf("missing ghidra service in rendered compose config")
@@ -125,9 +140,8 @@ func TestComposeOverlayConfigHasInternalNetworkAndHardening(t *testing.T) {
 	if !ok {
 		t.Fatalf("missing artex service in rendered compose config")
 	}
-	_, hasDefault := artexSvc.Networks["default"]
-	_, hasInternal := artexSvc.Networks["ghidra-internal"]
-	if !hasDefault || !hasInternal {
-		t.Fatalf("artex service must attach to both default and ghidra-internal, got %+v", artexSvc.Networks)
+	// Ghidra is reached over the socket of cti-analyzer, not over a network.
+	if _, ok := artexSvc.Networks["default"]; !ok || !slices.ContainsFunc(artexSvc.Volumes, func(v struct{ Type, Source string }) bool { return v.Source == "cti-run" }) {
+		t.Fatalf("artex must be on the default network and mount cti-run, got %+v %+v", artexSvc.Networks, artexSvc.Volumes)
 	}
 }

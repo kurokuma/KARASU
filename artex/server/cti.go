@@ -32,16 +32,19 @@ type ctiRunner struct {
 	s     *Server
 	store cti.Store
 	// transport and pause are replaced only by tests.
-	transport func() *cti.Client
-	poll      time.Duration
-	pacer     cti.Pacer
-	yara      sync.Mutex
-	analyzer  string // socket of the isolated analyzer, "" without one
-	feedBusy  sync.Mutex
-	feedWake  chan struct{}
-	huntBusy  sync.Mutex
-	huntTried time.Time
-	expired   time.Time // last look for cases past the retention period
+	transport  func() *cti.Client
+	poll       time.Duration
+	pacer      cti.Pacer
+	yara       sync.Mutex
+	analyzer   string   // socket of the isolated analyzer, "" without one
+	recon      string   // socket of the runner of bbot, "" without one
+	asking     sync.Map // lookups under way, so that two workers do not send the same one
+	feedBusy   sync.Mutex
+	feedWake   chan struct{}
+	huntBusy   sync.Mutex
+	huntTried  time.Time
+	expired    time.Time // last look for cases past the retention period
+	assetsSeen time.Time // last comparison of the assets with the feeds
 
 	mu         sync.Mutex
 	running    map[string]context.CancelFunc
@@ -52,7 +55,7 @@ type ctiRunner struct {
 
 func (s *Server) startCTI() {
 	s.cti = &ctiRunner{s: s, store: cti.Store{DB: s.m.pg.DB}, running: map[string]context.CancelFunc{}, cleaning: map[string]string{}, wake: make(chan struct{}, 1), feedWake: make(chan struct{}, 1),
-		transport: func() *cti.Client { return &cti.Client{} }, poll: 3 * time.Second, analyzer: ctiAnalyzerPath()}
+		transport: func() *cti.Client { return &cti.Client{} }, poll: 3 * time.Second, analyzer: ctiAnalyzerPath(), recon: ctiReconPath()}
 	if err := s.seedCTIAgent(); err != nil {
 		log.Printf("[cti] seed agent: %v", err)
 	}
@@ -131,7 +134,7 @@ func (r *ctiRunner) dispatch(ctx context.Context) {
 func newCTIRound(c *cti.Case, now time.Time) {
 	c.Round++
 	c.Status, c.Stage, c.Reason, c.AgentError = cti.StatusQueued, "", "", ""
-	c.Calls, c.SpentSeconds, c.RoundStarted, c.Changed = 0, 0, now, nil
+	c.Calls, c.SpentSeconds, c.Loop, c.RoundStarted, c.Changed = 0, 0, 0, now, nil
 }
 
 func (r *ctiRunner) halt(id string) {
@@ -303,16 +306,24 @@ func (r *ctiRunner) stages(ctx context.Context, c cti.Case) (string, error) {
 	if err := r.stage(ctx, c.ID, "feeds"); err != nil {
 		return "", halted(err)
 	}
-	if err := r.compareFeeds(ctx, c); err != nil {
+	if err := r.compareLocal(ctx, c); err != nil {
 		return "", halted(err)
 	}
 
 	agentOK := true
 	if c.Analyze {
+		if c.Budget.Loops > 0 {
+			if err := r.stage(ctx, c.ID, "investigate"); err != nil {
+				return "", halted(err)
+			}
+			if err := r.investigate(ctx, c); err != nil {
+				return "", halted(err)
+			}
+		}
 		if err := r.stage(ctx, c.ID, "analyze"); err != nil {
 			return "", halted(err)
 		}
-		if err := r.converse(ctx, c.ID, "analyze", agent.CTIAnalyzeMessage); err != nil {
+		if err := r.converse(ctx, c.ID, "analyze", agent.CTIAnalyzeMessage, c.Budget.Turns); err != nil {
 			if ctx.Err() != nil {
 				return "", nil
 			}
@@ -333,7 +344,7 @@ func (r *ctiRunner) stages(ctx context.Context, c cti.Case) (string, error) {
 			if err := r.stage(ctx, c.ID, "verify"); err != nil {
 				return "", halted(err)
 			}
-			if err := r.converse(ctx, c.ID, "verify", agent.CTIVerifyMessage); err != nil && ctx.Err() == nil {
+			if err := r.converse(ctx, c.ID, "verify", agent.CTIVerifyMessage, c.Budget.Turns); err != nil && ctx.Err() == nil {
 				agentOK = false
 				_, _ = r.store.Update(ctx, c.ID, "agent_failed", "", func(c *cti.Case) error { c.AgentError = cti.Mask(err.Error()); return nil })
 			}
@@ -446,6 +457,13 @@ func (r *ctiRunner) reserve(ctx context.Context, id string, n int) error {
 // lookup is the only way out to a source, for the rules and for the agent. It
 // checks the case, the value's origin, the depth and the budget before sending.
 func (r *ctiRunner) lookup(ctx context.Context, id, source, kind, value string) ([]cti.Run, error) {
+	turn, _ := r.asking.LoadOrStore(strings.Join([]string{id, source, value}, " "), make(chan struct{}, 1))
+	select {
+	case turn.(chan struct{}) <- struct{}{}:
+		defer func() { <-turn.(chan struct{}) }()
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 	c, err := r.store.Case(ctx, id)
 	if err != nil {
 		return nil, err
@@ -476,7 +494,7 @@ func (r *ctiRunner) lookup(ctx context.Context, id, source, kind, value string) 
 		if x.Round == c.Round && x.Source == source && x.Status == "failed" && x.Reason == "quota" && x.Collected.After(c.ResumedAt) {
 			return nil, errCTIQuota
 		}
-		if depth == 0 || !x.Valid || x.Source == cti.SourceFeeds || x.Private && !c.SharePrivate {
+		if depth == 0 || !x.Valid || cti.LocalSource(x.Source) || x.Private && !c.SharePrivate {
 			continue
 		}
 		for _, f := range x.Facts {
@@ -499,6 +517,9 @@ func (r *ctiRunner) lookup(ctx context.Context, id, source, kind, value string) 
 		return done, nil
 	}
 	var key, org string
+	if !r.ready(cti.Source(source)) {
+		return nil, cti.ErrLocked
+	}
 	if p := cti.Source(source); p.Setting != "" {
 		if key, _, err = r.s.m.pg.GetSetting(p.Setting); err != nil {
 			return nil, err
@@ -526,6 +547,7 @@ func (r *ctiRunner) lookup(ctx context.Context, id, source, kind, value string) 
 // client keeps the budget of the case and the limits of the source.
 func (r *ctiRunner) client(ctx context.Context, id, source string) *cti.Client {
 	client := r.transport()
+	client.Recon = r.recon
 	client.Retry = func() bool { return r.reserve(ctx, id, 1) == nil }
 	rate, quotas := cti.Source(source).Limits(r.plan(source))
 	client.Before = func(ctx context.Context) error {
@@ -729,7 +751,7 @@ func (r *ctiRunner) decompile(ctx context.Context, client *ghidra.Client, c cti.
 
 // converse runs one agent turn in a new ARTEX conversation bound to the case,
 // so the whole transcript stays readable on the chat page.
-func (r *ctiRunner) converse(ctx context.Context, id, phase, message string) error {
+func (r *ctiRunner) converse(ctx context.Context, id, phase, message string, turns int) error {
 	s := r.s
 	a, err := s.m.pg.GetAgentByKey(agent.CTIAgentKey)
 	if err != nil {
@@ -745,7 +767,11 @@ func (r *ctiRunner) converse(ctx context.Context, id, phase, message string) err
 	if err != nil {
 		return err
 	}
-	title := []rune(map[string]string{"analyze": "CTI分析: ", "verify": "CTI検証: ", ctiTrialPhase + "analyze": "CTI再分析: ", ctiTrialPhase + "verify": "CTI再検証: "}[phase] + c.Target.Value)
+	kind := phase
+	if strings.HasPrefix(phase, ctiWorkPhase) {
+		kind = "work"
+	}
+	title := []rune(map[string]string{"plan": "CTI計画: ", "work": "CTI調査: ", "analyze": "CTI分析: ", "verify": "CTI検証: ", ctiTrialPhase + "analyze": "CTI再分析: ", ctiTrialPhase + "verify": "CTI再検証: "}[kind] + c.Target.Value)
 	conv, err := s.m.pg.CreateConversation(agent.CTIAgentKey, string(title[:min(len(title), 120)]), nil)
 	if err != nil {
 		return err
@@ -783,10 +809,13 @@ func (r *ctiRunner) converse(ctx context.Context, id, phase, message string) err
 	if c.Trial != "" { // it has its own time and does not use up the round's
 		limit = time.Duration(c.Budget.Minutes) * time.Minute
 	}
+	if end, ok := ctx.Deadline(); ok {
+		limit = min(limit, max(time.Until(end), time.Second))
+	}
 	if n := s.agentRunSeconds(agent.CTIAgentKey); n > 0 {
 		limit = min(limit, time.Duration(n)*time.Second)
 	}
-	_, err = ca.Chat(run, agent.CTIAgentKey, key, message, c.Budget.Turns, limit, false, emit)
+	_, err = ca.Chat(run, agent.CTIAgentKey, key, message, turns, limit, false, emit)
 	_ = s.m.pg.TouchConversation(conv.ID)
 	if err == nil && run.Err() != nil && ctx.Err() == nil {
 		return errors.New("the conversation was stopped")

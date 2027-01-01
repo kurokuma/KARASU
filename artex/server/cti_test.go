@@ -131,6 +131,11 @@ func ctiForm(name, body string, fields map[string]string) *bytes.Buffer {
 
 func (e *ctiEnv) create(in map[string]any) cti.Case {
 	e.t.Helper()
+	if in["budget"] == nil { // the planner and the workers have a test of their own
+		b := cti.DefaultBudget
+		b.Loops = 0
+		in["budget"] = b
+	}
 	var c cti.Case
 	if err := json.Unmarshal(e.call("POST", "/api/cti/cases", in, 201), &c); err != nil {
 		e.t.Fatal(err)

@@ -112,6 +112,7 @@ export function NewCase({
     ["calls", tc("外部照会の回数"), 0, 10000],
     ["depth", tc("関連をたどる深さ"), 0, 5],
     ["turns", tc("Agentの手数"), 1, 200],
+    ["loops", tc("追跡調査の回数（0で行わない）"), 0, 5],
   ];
 
   return (
@@ -199,6 +200,14 @@ export function NewCase({
                 <span className="ml-2 text-muted-foreground text-xs">{tc("使えるLLM設定がありません")}</span>
               )}
             </Check>
+            {analyze && budget.loops > 0 && (
+              <p className="text-muted-foreground text-xs">
+                {tc(
+                  "分析の前に、計画役が確認事項を最大3件立て、作業役が並行して調べます。これを最大{n}回繰り返すので、LLMの費用は増えます。回数は「上限と比較条件」で変えられます。",
+                  { n: budget.loops },
+                )}
+              </p>
+            )}
             {analyze && playbooks && playbooks.length > 0 && (
               <Field title={tc("参考にする手順書")}>
                 <NativeSelect value={playbook} onChange={(e) => setPlaybook(e.target.value)}>

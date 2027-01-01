@@ -53,6 +53,8 @@ services:
         condition: service_healthy
       cti-analyzer:
         condition: service_healthy
+      cti-recon: # one source of many: ARTEX starts without it too
+        condition: service_started
     networks:
       - default
       - runner-net
@@ -68,6 +70,8 @@ services:
       ARTEX_PG_HOST: postgres
       # Samples of the threat-intelligence module are only parsed in cti-analyzer.
       ARTEX_CTI_ANALYZER: ${ARTEX_CTI_ANALYZER-/run/artex-cti/analyzer.sock}
+      # Socket of cti-recon (passive reconnaissance with bbot); empty turns that source off.
+      ARTEX_CTI_RECON: ${ARTEX_CTI_RECON-/run/artex-recon/recon.sock}
       ARTEX_PG_PORT: "5432"
       ARTEX_PG_USER: ${POSTGRES_USER:-artex}
       ARTEX_PG_PASSWORD: ${POSTGRES_PASSWORD:?Please set POSTGRES_PASSWORD in .env}
@@ -133,6 +137,48 @@ services:
       - ./skills:/app/skills
       # Sockets of the sample analyzer; nothing else is shared with it.
       - cti-run:/run/artex-cti:ro
+      # The same for the runner of passive reconnaissance.
+      - cti-recon-run:/run/artex-recon:ro
+    logging: *default-logging
+    restart: unless-stopped
+
+  # Asks public name collections about a domain with bbot. It is a container of its
+  # own because bbot is a large program that talks to the internet: no keys, no
+  # database, no internal network, and a DNS server that never forwards a question,
+  # so a name of an attacker is never resolved.
+  cti-recon:
+    image: artex:local
+    pull_policy: never
+    entrypoint: ["/app/artex", "cti-recon", "/run/artex-recon"]
+    networks:
+      - cti-recon-net
+    user: "65534:65534"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - "no-new-privileges:true"
+    # Lets this user open port 53 inside the container, where the blind DNS runs.
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: 0
+    pids_limit: 256
+    mem_limit: 1g
+    memswap_limit: 1g
+    cpus: 1.0
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=128m
+    volumes:
+      - cti-recon-run:/run/artex-recon
+      - type: tmpfs
+        target: /app/data
+      - type: tmpfs
+        target: /app/keys
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "--unix-socket", "/run/artex-recon/recon.sock", "http://recon/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
     logging: *default-logging
     restart: unless-stopped
 
@@ -260,6 +306,8 @@ services:
 networks:
   runner-net:
     internal: true
+  cti-recon-net:
+    driver: bridge
   egress-net:
     name: ${ARTEX_EGRESS_NET:-egress-net}
     driver: bridge
@@ -270,4 +318,5 @@ networks:
 
 volumes:
   pgdata:
+  cti-recon-run:
   cti-run:

@@ -90,9 +90,11 @@ type Budget struct {
 	Calls   int `json:"calls"`
 	Depth   int `json:"depth"`
 	Turns   int `json:"turns"`
+	// Loops is how often the planner may ask new questions; 0 skips that part.
+	Loops int `json:"loops"`
 }
 
-var DefaultBudget = Budget{Minutes: 30, Calls: 50, Depth: 2, Turns: 40}
+var DefaultBudget = Budget{Minutes: 45, Calls: 80, Depth: 3, Turns: 40, Loops: 2}
 
 type Case struct {
 	ID       string   `json:"id"`
@@ -127,6 +129,9 @@ type Case struct {
 	Changed []string `json:"changed,omitempty"`
 	// Keep protects the case from the retention period.
 	Keep bool `json:"keep,omitempty"`
+	Loop int  `json:"loop,omitempty"` // of the planner, in this round
+	// Leads are the questions of the planner and the answers of the workers.
+	Leads []Lead `json:"leads,omitempty"`
 	// Trials are repetitions of the analysis; Trial is the one in progress.
 	Trials       []Trial    `json:"trials,omitempty"`
 	Trial        string     `json:"trial,omitempty"`

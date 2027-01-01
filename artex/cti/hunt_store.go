@@ -91,7 +91,7 @@ UNION ALL SELECT DISTINCT feed,'','',host,'',NULL::timestamptz FROM cti.feed_ite
 		return d, err
 	}
 	d.facts, err = collect(ctx, s.DB, scan, `SELECT r.case_id::text,x.kind,x.value,min(r.created_at) FROM cti.facts x JOIN cti.runs r ON r.id=x.run_id
-WHERE r.source<>'local_feeds' AND x.kind IN ('ip','domain','malware') GROUP BY 1,2,3 ORDER BY 4`)
+WHERE r.source NOT IN ('local_feeds','local_assets') AND x.kind IN ('ip','domain','malware') GROUP BY 1,2,3 ORDER BY 4`)
 	return d, err
 }
 

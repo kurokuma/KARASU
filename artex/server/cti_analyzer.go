@@ -130,27 +130,28 @@ func ctiAnalyzerHandler() http.Handler {
 	})
 }
 
+func ctiListen(dir, name string) (net.Listener, error) {
+	path := filepath.Join(dir, name)
+	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		return nil, err
+	}
+	l, err := net.Listen("unix", path)
+	if err != nil {
+		return nil, err
+	}
+	return l, os.Chmod(path, 0o600)
+}
+
 // RunCTIAnalyzer serves until it is told to stop. dir is the directory of the
 // sockets, which only this user and the server's root can enter.
 func RunCTIAnalyzer(dir string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	listen := func(name string) (net.Listener, error) {
-		path := filepath.Join(dir, name)
-		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
-			return nil, err
-		}
-		l, err := net.Listen("unix", path)
-		if err != nil {
-			return nil, err
-		}
-		return l, os.Chmod(path, 0o600)
-	}
-	main, err := listen(ctiAnalyzerSocket)
+	main, err := ctiListen(dir, ctiAnalyzerSocket)
 	if err != nil {
 		return err
 	}
-	pass, err := listen(ctiGhidraSocket)
+	pass, err := ctiListen(dir, ctiGhidraSocket)
 	if err != nil {
 		return err
 	}

@@ -137,7 +137,7 @@ func scanPlace(rows *sql.Rows, p *Place) error {
 
 // The comparison with the feeds repeats values that other evidence has.
 const (
-	visibleRun = ` AND r.source<>'local_feeds' AND (NOT $1::bool OR NOT coalesce((r.meta->>'private')::bool,false) OR EXISTS(SELECT FROM cti.cases k WHERE k.id=r.case_id AND (k.body->>'share_private')::bool)) AND r.case_id::text<>$2`
+	visibleRun = ` AND r.source NOT IN ('local_feeds','local_assets') AND (NOT $1::bool OR NOT coalesce((r.meta->>'private')::bool,false) OR EXISTS(SELECT FROM cti.cases k WHERE k.id=r.case_id AND (k.body->>'share_private')::bool)) AND r.case_id::text<>$2`
 	factPlaces = `SELECT r.case_id::text,'fact',x.kind,x.value,x.relation,r.source,r.id::text,x.line,x.detail,x.observed_at
 FROM cti.facts x JOIN cti.runs r ON r.id=x.run_id WHERE true` + visibleRun
 )
@@ -326,7 +326,7 @@ func (s Store) FeedNews(ctx context.Context, feeds []string, since time.Time) ([
  w(kind,value,feed,item_kind,listed,host,name,first_import) AS (SELECT * FROM k),
  h AS (
  SELECT r.case_id,w.kind,w.value,w.feed,w.name,w.listed,w.first_import FROM w JOIN cti.facts x ON x.kind=w.kind AND md5(x.value)=md5(w.value) AND x.value=w.value
-  JOIN cti.runs r ON r.id=x.run_id WHERE r.source<>'local_feeds' AND r.created_at<w.first_import
+  JOIN cti.runs r ON r.id=x.run_id WHERE r.source NOT IN ('local_feeds','local_assets') AND r.created_at<w.first_import
  UNION SELECT c.id,w.kind,w.value,w.feed,w.name,w.listed,w.first_import FROM w JOIN cti.cases c ON c.kind=w.kind AND c.value=w.value WHERE c.created_at<w.first_import),
  one AS (SELECT DISTINCT ON (case_id,kind,value,feed) * FROM h ORDER BY case_id,kind,value,feed,first_import DESC,listed)
 SELECT c.id::text,c.body->>'question',one.kind,one.value,one.feed,one.name,one.listed,one.first_import FROM one JOIN cti.cases c ON c.id=one.case_id

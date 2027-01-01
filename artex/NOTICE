@@ -3,14 +3,15 @@ This is a modified version of ARTEX.
 Upstream: https://github.com/BaaRai/ARTEX, commit 1418228fc374b9df6bcb2fa1dded695571bf7ceb (v0.7.2)
 License:  GNU Affero General Public License v3.0 (LICENSE); web/ keeps its own MIT license (web/LICENSE)
 
-Changed in December 2026: a threat-intelligence module was added.
+Changed in December 2026 and January 2027: a threat-intelligence module was added.
   cti/, agent/cti.go, server/cti*.go, db/migrations/0037_cti.sql, 0038_cti_usage.sql,
-  0039_cti_yara.sql, 0040_cti_feeds.sql, 0041_cti_hunt.sql, 0042_cti_rest.sql, requirements-capa.lock,
+  0039_cti_yara.sql, 0040_cti_feeds.sql, 0041_cti_hunt.sql, 0042_cti_rest.sql,
+  0043_cti_assets.sql, requirements-capa.lock,
   web/src/app/(main)/function/cti/, web/src/i18n/locales/ja.json
 Small changes connect it to the existing code: agent/chat.go, db/secrets.go,
 server/assembly.go, server/orchestration.go, server/server.go,
 web/src/navigation/sidebar/sidebar-items.ts, web/src/i18n/, web/scripts/,
-ghidra/client.go, docker-compose.yml, Dockerfile, .env.example, go.mod, go.sum, README.md, INSTALL.md,
+ghidra/client.go, ghidra/compose_test.go, cmd/artex/main.go, docker-compose.yml, Dockerfile, .env.example, go.mod, go.sum, README.md, INSTALL.md,
 docker-compose.selinux.yml,
 scripts/verify.sh, .gitattributes and two links in docs/. Dependencies with known
 vulnerabilities were updated in web/, sandbox/rea/, skills/api-recon/scripts/ and

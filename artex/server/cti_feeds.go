@@ -21,6 +21,7 @@ func (r *ctiRunner) startFeeds() {
 		defer tick.Stop()
 		for {
 			r.updateFeeds(r.s.ctx)
+			r.watchAssets(r.s.ctx, time.Now())
 			r.dailyHunt(r.s.ctx, time.Now())
 			r.expire(r.s.ctx, time.Now())
 			select {
@@ -101,11 +102,17 @@ func (r *ctiRunner) updateFeeds(ctx context.Context) {
 	}
 }
 
-// compareFeeds adds the comparison with the local feeds to a case.
-func (r *ctiRunner) compareFeeds(ctx context.Context, c cti.Case) error {
+// compareLocal adds the comparison with the feeds and with the registered
+// assets to a case. Nothing is sent.
+func (r *ctiRunner) compareLocal(ctx context.Context, c cti.Case) error {
 	runs, raws, err := r.store.FeedRuns(ctx, c, r.activeFeeds())
 	if err != nil {
 		return err
+	}
+	if run, raw, err := r.store.AssetRun(ctx, c); err != nil {
+		return err
+	} else if run != nil {
+		runs, raws = append(runs, *run), append(raws, raw)
 	}
 	for i := range runs {
 		if _, err := r.add(ctx, c.ID, runs[i], raws[i]); err != nil {

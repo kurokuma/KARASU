@@ -560,20 +560,12 @@ func onePerHost(list []probe, target string) {
 	}
 }
 
-// FeedRuns compares what a case knows with the feeds. Values that are only in
-// private evidence give a run of their own that is private too.
-func (s Store) FeedRuns(ctx context.Context, c Case, feeds []string) ([]Run, [][]byte, error) {
-	states, err := s.FeedStates(ctx)
-	if err != nil {
-		return nil, nil, err
-	}
-	feeds = slices.DeleteFunc(slices.Clone(feeds), func(k string) bool { return states[k].Done == nil })
-	if len(feeds) == 0 {
-		return nil, nil, nil
-	}
+// caseValues is what a case knows. The mark says that only private evidence
+// has the value.
+func (s Store) caseValues(ctx context.Context, c Case) (map[probe]bool, error) {
 	runs, err := s.Runs(ctx, c.ID, time.Time{})
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	private := map[probe]bool{}
 	put := func(kind, value string, hidden bool) {
@@ -588,11 +580,11 @@ func (s Store) FeedRuns(ctx context.Context, c Case, feeds []string) ([]Run, [][
 	}
 	samples, err := s.Samples(ctx, c.ID)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	put(c.Target.Kind, c.Target.Value, slices.ContainsFunc(samples, func(x Sample) bool { return x.Hash == c.Target.Value }))
 	for _, r := range runs {
-		if !r.Valid || r.Source == SourceFeeds {
+		if !r.Valid || LocalSource(r.Source) {
 			continue
 		}
 		for _, f := range r.Facts {
@@ -601,6 +593,24 @@ func (s Store) FeedRuns(ctx context.Context, c Case, feeds []string) ([]Run, [][
 		for _, o := range r.Rows {
 			put(KindIP, o.IP, r.Private)
 		}
+	}
+	return private, nil
+}
+
+// FeedRuns compares what a case knows with the feeds. Values that are only in
+// private evidence give a run of their own that is private too.
+func (s Store) FeedRuns(ctx context.Context, c Case, feeds []string) ([]Run, [][]byte, error) {
+	states, err := s.FeedStates(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	feeds = slices.DeleteFunc(slices.Clone(feeds), func(k string) bool { return states[k].Done == nil })
+	if len(feeds) == 0 {
+		return nil, nil, nil
+	}
+	private, err := s.caseValues(ctx, c)
+	if err != nil {
+		return nil, nil, err
 	}
 	values := map[bool][]probe{false: {}}
 	for a, hidden := range private {

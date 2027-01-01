@@ -97,12 +97,29 @@ func refreshCTIPrompt(tx *sql.Tx) error {
 type ctiSession struct {
 	r     *ctiRunner
 	id    string
-	phase string // analyze | verify
+	phase string // plan | work | analyze | verify
+	lead  string // the question of a worker
 	trial *cti.Trial
 }
 
 // ctiTrialPhase marks the conversations that repeat an analysis.
 const ctiTrialPhase = "trial_"
+
+// ctiWorkPhase marks the conversations of the workers; the question follows.
+const ctiWorkPhase = "work:"
+
+// ctiRoleTools are the tools of the roles that do less than an analyst.
+var ctiRoleTools = map[string][]string{
+	"plan": {"cti_get_case", "cti_read_evidence", "cti_search_local", "cti_plan_leads"},
+	"work": {"cti_get_case", "cti_read_evidence", "cti_search_local", "cti_search_attack", "cti_sample_code", "cti_lookup", "cti_close_lead"},
+}
+
+func ctiAllowed(phase, tool string) bool {
+	if list, ok := ctiRoleTools[phase]; ok {
+		return slices.Contains(list, tool)
+	}
+	return tool != "cti_plan_leads" && tool != "cti_close_lead"
+}
 
 // ctiTool wraps a tool body: the case comes from the conversation the server
 // bound, never from the model.
@@ -123,7 +140,13 @@ func (s *Server) ctiTool(read bool, name, desc string, schema map[string]any, ru
 			return actool.Errorf("the case could not be read"), nil
 		}
 		session := ctiSession{r: s.cti, id: id, phase: strings.TrimPrefix(phase, ctiTrialPhase)}
-		if session.phase != phase {
+		if lead, ok := strings.CutPrefix(phase, ctiWorkPhase); ok {
+			session.phase, session.lead = "work", lead
+		}
+		if !ctiAllowed(session.phase, name) {
+			return actool.Errorf(errCTIRole.Error()), nil
+		}
+		if strings.HasPrefix(phase, ctiTrialPhase) {
 			c, err := s.cti.store.Case(ctx, id)
 			if err != nil {
 				return actool.Errorf("the case could not be read"), nil
@@ -149,7 +172,7 @@ func ctiToolError(err error) string {
 	case errors.Is(err, cti.ErrMissing):
 		return "not found in this case"
 	}
-	for _, known := range []error{errCTIBudget, errCTIScope, errCTIDepth, errCTIStop, errCTIQuota, errCTIPrivate, errCTIHuman, errCTIJapan, errCTILong, errCTITechnique, errCTITrial, cti.ErrBroad} {
+	for _, known := range []error{errCTIBudget, errCTIScope, errCTIDepth, errCTIStop, errCTIQuota, errCTIPrivate, errCTIHuman, errCTIJapan, errCTILong, errCTITechnique, errCTITrial, errCTIRole, cti.ErrBroad} {
 		if errors.Is(err, known) {
 			return known.Error()
 		}
@@ -158,6 +181,7 @@ func ctiToolError(err error) string {
 }
 
 var (
+	errCTIRole      = errors.New("this role does not use this tool; do only what the first message asks for")
 	errCTIPrivate   = errors.New("the operator has not allowed imported files and sample results to be read by the model")
 	errCTIHuman     = errors.New("this version was recorded by a person; add a separate finding instead of replacing it")
 	errCTILong      = errors.New("the conclusion is longer than 1200 characters; answer the question first and leave lists of values to the findings")
@@ -272,6 +296,24 @@ func (s *Server) ctiTools() []actool.CoreTool {
 				}
 				return map[string]any{"saved": err == nil}, err
 			}),
+		s.ctiTool(false, "cti_plan_leads", "計画担当だけが使う。次に確かめる確認事項を最大3件登録する。なければ空の一覧で呼ぶ。",
+			objSchema(map[string]any{"leads": map[string]any{"type": "array", "maxItems": cti.MaxLeads, "items": objSchema(map[string]any{
+				"question": strParam("確かめること。1件につき1つ"), "why": strParam("答えによって結論がどう変わるか"),
+				"values": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "調べ始める値。証拠に現れたものだけ"},
+			}, "question", "why", "values")}}, "leads"),
+			func(ctx context.Context, c ctiSession, in json.RawMessage) (any, error) { return c.plan(ctx, in) }),
+		s.ctiTool(false, "cti_close_lead", "調査担当だけが使う。担当する確認事項の答えを保存する。answered には refs が必要。",
+			objSchema(map[string]any{"status": enum("結果", cti.LeadAnswered, cti.LeadUnanswered), "answer": strParam("分かったこと、または足りなかったこと"), "refs": refs("答えの根拠")}, "status", "answer", "refs"),
+			func(ctx context.Context, c ctiSession, in json.RawMessage) (any, error) {
+				a, err := ctiArgs[struct {
+					Status, Answer string
+					Refs           []cti.Ref
+				}](in)
+				if err == nil {
+					err = c.r.store.CloseLead(ctx, c.id, c.lead, a.Status, a.Answer, a.Refs)
+				}
+				return map[string]any{"saved": err == nil}, err
+			}),
 		s.ctiTool(true, "cti_sample_code", "Ghidraが解析した検体の関数を逆コンパイルして読む。検体は実行しない。",
 			objSchema(map[string]any{"sample": strParam("検体のSHA-256"), "address": strParam("関数のアドレス")}, "sample", "address"),
 			func(ctx context.Context, c ctiSession, in json.RawMessage) (any, error) { return c.code(ctx, in) }),
@@ -340,7 +382,19 @@ func (c ctiSession) overview(ctx context.Context) (any, error) {
 	if c.trial != nil {
 		lookups = 0
 	}
+	leads, mine := []cti.Lead{}, any(nil)
+	if c.trial == nil { // a repetition must not see the answers of the first time
+		for _, l := range d.LeadsOf(0) {
+			switch {
+			case l.ID == c.lead:
+				mine = l
+			case c.phase != "work" || l.Status == cti.LeadAnswered:
+				leads = append(leads, l)
+			}
+		}
+	}
 	return map[string]any{
+		"leads": leads, "your_lead": mine,
 		"playbook": playbook,
 		"role":     c.phase, "question": d.Question, "target": d.Target, "status": d.Status, "round": d.Round, "window_hours": d.Window,
 		"sources": usable, "unfinished_sources": d.Gaps,
@@ -352,6 +406,9 @@ func (c ctiSession) overview(ctx context.Context) (any, error) {
 }
 
 func (r *ctiRunner) ready(p cti.Provider) bool {
+	if p.Key == cti.SourceBBOT {
+		return r.recon != ""
+	}
 	if p.Setting == "" {
 		return true
 	}

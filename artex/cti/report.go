@@ -38,7 +38,8 @@ var reportText = map[string][2]string{
 	"incomplete": {"外部照合が一部未完了", "External comparison incomplete"}, "measurement_only": {"実測のみ", "Measurement only"},
 	"changed": {"属性差分", "Attribute difference"}, "match": {"一致", "Match"}, "outside": {"時刻差あり", "Outside time window"},
 
-	Measurement: {"許可済み実測", "Approved measurement"}, SourceStatic: {"検体の静的解析", "Static sample analysis"}, SourceGhidra: {"Ghidra解析", "Ghidra analysis"}, SourceYARA: {"YARA照合", "YARA matching"}, SourceCapa: {"capaの機能判定", "capa capabilities"}, SourceSandbox: {"サンドボックスの報告書", "Sandbox report"}, SourceDownload: {"検体の取得", "Sample download"}, SourceFeeds: {"手元のフィードとの照合", "Local feed comparison"},
+	Measurement: {"許可済み実測", "Approved measurement"}, SourceStatic: {"検体の静的解析", "Static sample analysis"}, SourceGhidra: {"Ghidra解析", "Ghidra analysis"}, SourceYARA: {"YARA照合", "YARA matching"}, SourceCapa: {"capaの機能判定", "capa capabilities"}, SourceSandbox: {"サンドボックスの報告書", "Sandbox report"}, SourceDownload: {"検体の取得", "Sample download"}, SourceFeeds: {"手元のフィードとの照合", "Local feed comparison"}, SourceAssets: {"登録済み資産との照合", "Registered asset comparison"},
+	"leads": {"追跡調査", "Follow-up questions"}, LeadAnswered: {"回答あり", "Answered"}, LeadUnanswered: {"判明せず", "Not found out"},
 	"attack": {"ATT&CK対応", "ATT&CK mapping"}, "attack_note": {"仮説に付けた技術。状態が「支持」でないものは確認済みではない。", "Techniques attached to hypotheses. Anything not marked as supported is unconfirmed."},
 	"unsupported_format": {"対応していない形式", "Unsupported format"}, "unsupported_archive": {"対応していない形式", "Unsupported format"},
 	"invalid_header": {"ファイルの構造を読めない", "The file structure cannot be read"}, "section_bounds": {"ファイルの構造を読めない", "The file structure cannot be read"}, "parser_error": {"ファイルの構造を読めない", "The file structure cannot be read"}, "invalid_archive": {"ファイルの構造を読めない", "The file structure cannot be read"}, "invalid_manifest": {"ファイルの構造を読めない", "The file structure cannot be read"}, "invalid_length": {"ファイルの構造を読めない", "The file structure cannot be read"}, "truncated": {"ファイルの構造を読めない", "The file structure cannot be read"},
@@ -238,6 +239,20 @@ func Markdown(d Detail, o ReportOptions) string {
 		}
 		if !found {
 			b.WriteString(map[bool]string{false: o.t("none"), true: o.t("japan_none")}[japan] + "\n")
+		}
+	}
+
+	if leads := d.LeadsOf(0); len(leads) > 0 && !o.Shared {
+		head("leads")
+		for _, l := range leads {
+			fmt.Fprintf(&b, "- %s — %s\n", plain(l.Question), o.t(l.Status))
+			switch {
+			case l.Answer == "":
+			case !intact.all(l.Refs):
+				b.WriteString("  - ⚠ " + o.t("missing_evidence") + "\n")
+			default:
+				fmt.Fprintf(&b, "  - %s %s\n", plain(l.Answer), links(l.Refs))
+			}
 		}
 	}
 

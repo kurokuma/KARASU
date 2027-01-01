@@ -9,7 +9,7 @@ import { ArrowLeftIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { NativeSelect } from "@/components/ui/native-select";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 import { type CaseDetail, type CtiSettings, cti } from "../_lib/api";
@@ -18,6 +18,7 @@ import { Diffs } from "./diffs";
 import { Evidence, EvidenceDialog } from "./evidence";
 import { Findings } from "./findings";
 import { Graph } from "./graph";
+import { LeadsCard } from "./leads";
 import { Check, isSha256, NewCase, ScheduleOptions } from "./new-case";
 import { Report } from "./report";
 import { LoadError, Nothing, Refs, State, Time, useAction, ZoneSelect } from "./shared";
@@ -204,6 +205,7 @@ function Summary({
           )}
         </CardContent>
       </Card>
+      <LeadsCard d={d} order={order} open={evidence} />
       <TrialsCard d={d} llm={settings.llm} order={order} open={evidence} />
       <Card>
         <CardHeader>
@@ -256,6 +258,25 @@ function Summary({
             </Check>
           )}
           <div className="flex items-center gap-2">
+            {tc("追跡調査の回数")}
+            <NativeSelect
+              size="sm"
+              aria-label={tc("追跡調査の回数")}
+              value={d.budget.loops}
+              disabled={busy || !d.analyze}
+              onChange={(e) => {
+                const loops = Number(e.target.value);
+                void run(() => cti.patch(d.id, { loops }), tc("次回の調査から反映します"));
+              }}
+            >
+              {[0, 1, 2, 3, 4, 5].map((n) => (
+                <NativeSelectOption key={n} value={n}>
+                  {n === 0 ? tc("行わない") : n}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+          </div>
+          <div className="flex items-center gap-2">
             {tc("定期再調査")}
             <NativeSelect
               size="sm"
@@ -298,7 +319,7 @@ function Summary({
           {d.conversations.map((c) => (
             <div key={c.id} className="flex justify-between gap-2">
               <Link className="underline" href={`/chat?c=${c.id}`}>
-                {label(c.phase)} #{c.id}
+                {label(c.phase.startsWith("work:") ? "work" : c.phase)} #{c.id}
               </Link>
               <Time value={c.created} />
             </div>

@@ -99,6 +99,13 @@ func main() {
 		}
 		return
 	}
+	// Started as the runner of passive reconnaissance: no keys or database either.
+	if len(os.Args) == 3 && os.Args[1] == server.CTIReconArg {
+		if err := server.RunCTIRecon(os.Args[2]); err != nil {
+			log.Fatalf("cti recon: %v", err)
+		}
+		return
+	}
 	// Before any listener or child exists: keep the secrets out of /proc/<pid>/environ.
 	server.SealProcessEnv()
 	os.Exit(run())

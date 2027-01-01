@@ -79,7 +79,7 @@ func (s Store) CreateCase(ctx context.Context, c Case, sampleName string, sample
 	c.Branch = strings.TrimSpace(clean(c.Branch))
 	b := c.Budget
 	if c.Question == "" || len(c.Question) > 4096 || len(c.Branch) > 4096 || c.Window < 1 || c.Window > 8760 || len(c.Sources) == 0 ||
-		b.Minutes < 1 || b.Minutes > 1440 || b.Calls < 0 || b.Calls > 10000 || b.Depth < 0 || b.Depth > 5 || b.Turns < 1 || b.Turns > 200 {
+		b.Minutes < 1 || b.Minutes > 1440 || b.Calls < 0 || b.Calls > 10000 || b.Depth < 0 || b.Depth > 5 || b.Turns < 1 || b.Turns > 200 || b.Loops < 0 || b.Loops > MaxLoops {
 		return c, ErrInvalid
 	}
 	for _, x := range c.Sources {
@@ -106,7 +106,7 @@ func (s Store) CreateCase(ctx context.Context, c Case, sampleName string, sample
 			if c.Branch == "" {
 				return ErrInvalid
 			}
-			c.Budget = Budget{min(b.Minutes, max(1, int(p.Remaining()/time.Minute))), min(b.Calls, max(0, p.Budget.Calls-p.Calls)), min(b.Depth, p.Budget.Depth), min(b.Turns, p.Budget.Turns)}
+			c.Budget = Budget{min(b.Minutes, max(1, int(p.Remaining()/time.Minute))), min(b.Calls, max(0, p.Budget.Calls-p.Calls)), min(b.Depth, p.Budget.Depth), min(b.Turns, p.Budget.Turns), min(b.Loops, p.Budget.Loops)}
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO cti.cases(id,parent,kind,value,status,body,due_at) VALUES($1,NULLIF($2,'')::uuid,$3,$4,$5,$6::jsonb,$7)`,
 			c.ID, c.Parent, c.Target.Kind, c.Target.Value, c.Status, toJSON(c), c.DueAt); err != nil {
@@ -256,8 +256,11 @@ FROM jsonb_array_elements($2::jsonb) WITH ORDINALITY AS t(x,n) ORDER BY n`, r.ID
 				return err
 			}
 			changed = signature(full) != signature(r)
-			if r.Source == "urlscan" { // the latest scans: old ones drop out by themselves
-				changed = slices.ContainsFunc(r.Facts, func(f Fact) bool {
+			if r.Source == "urlscan" || r.Source == SourceBBOT { // the latest scans, or whichever publishers answered: old ones drop out by themselves
+				missing := func(r Run) bool {
+					return slices.ContainsFunc(r.Facts, func(f Fact) bool { return f.Relation == "recon_no_answer" })
+				}
+				changed = !missing(full) && slices.ContainsFunc(r.Facts, func(f Fact) bool {
 					return (f.Kind == KindIP || f.Kind == KindDomain) &&
 						!slices.ContainsFunc(full.Facts, func(o Fact) bool { return o.Kind == f.Kind && o.Value == f.Value })
 				})

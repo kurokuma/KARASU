@@ -100,6 +100,8 @@ func DraftPlaybook(d Detail) (title, text string, err error) {
 			return "MalwareBazaarからの検体の取得"
 		case SourceFeeds:
 			return "取込済みの公開フィードとの照合"
+		case SourceAssets:
+			return "登録済み資産との照合"
 		}
 		return cmp.Or(Source(source).Name, source)
 	}

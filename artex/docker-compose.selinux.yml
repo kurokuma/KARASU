@@ -10,5 +10,6 @@ services:
       - ./data:/app/data:Z
       - ./keys:/app/keys:Z
       - ./skills:/app/skills:Z
-      # The override replaces the whole list, so the socket of cti-analyzer is repeated.
+      # The override replaces the whole list, so the sockets of cti-analyzer and cti-recon are repeated.
       - cti-run:/run/artex-cti:ro
+      - cti-recon-run:/run/artex-recon:ro

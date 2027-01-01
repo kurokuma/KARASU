@@ -14,3 +14,6 @@ credentials.env
 *.bak
 __pycache__/
 node_modules/
+
+# 手元だけで使う設計書
+ARTEX_CTI_spec_ja.md

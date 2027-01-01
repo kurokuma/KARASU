@@ -63,6 +63,7 @@ func (s *Server) registerCTIRoutes(mux *apiMux) {
 	on("GET /api/cti/feeds/news", (*ctiRunner).feedNews)
 	on("PATCH /api/cti/feeds/{key}", (*ctiRunner).patchFeed)
 	on("POST /api/cti/feeds/{key}/refresh", (*ctiRunner).refreshFeed)
+	on("GET /api/cti/assets", (*ctiRunner).listAssets)
 	on("GET /api/cti/search", (*ctiRunner).search)
 	on("GET /api/cti/hunt", (*ctiRunner).getHunt)
 	on("PUT /api/cti/hunt", (*ctiRunner).putHunt)
@@ -129,6 +130,9 @@ func (r *ctiRunner) getSettings(w http.ResponseWriter, req *http.Request) error 
 	}
 	list := []source{}
 	for _, p := range cti.Providers() {
+		if p.Setting == "" && !r.ready(p) { // needs a container that this installation does not have
+			continue
+		}
 		plan := r.plan(p.Key)
 		_, quotas := p.Limits(plan)
 		quotas, err := r.store.Usage(req.Context(), p.Key, quotas, time.Now())
@@ -353,6 +357,7 @@ func (r *ctiRunner) patchCase(w http.ResponseWriter, req *http.Request) error {
 		SharePrivate *bool   `json:"share_private"`
 		FetchSample  *bool   `json:"fetch_sample"`
 		Keep         *bool   `json:"keep"`
+		Loops        *int    `json:"loops"`
 	}
 	if err := ctiDecode(req, &in); err != nil {
 		return err
@@ -364,6 +369,12 @@ func (r *ctiRunner) patchCase(w http.ResponseWriter, req *http.Request) error {
 		}
 		if in.SharePrivate != nil {
 			c.SharePrivate = *in.SharePrivate
+		}
+		if in.Loops != nil {
+			if *in.Loops < 0 || *in.Loops > cti.MaxLoops {
+				return cti.ErrInvalid
+			}
+			c.Budget.Loops = *in.Loops
 		}
 		if in.Keep != nil {
 			c.Keep = *in.Keep

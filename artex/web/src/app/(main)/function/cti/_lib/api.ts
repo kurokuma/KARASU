@@ -5,6 +5,42 @@ export interface Budget {
   calls: number;
   depth: number;
   turns: number;
+  loops: number;
+}
+
+export interface Lead {
+  id: string;
+  round: number;
+  loop: number;
+  question: string;
+  why: string;
+  values: string[];
+  status: string;
+  answer?: string;
+  refs: Ref[];
+}
+
+export interface AssetHit {
+  match: string;
+  type: string;
+  asset: string;
+  company?: string;
+  feed: string;
+  kind: string;
+  value: string;
+  name?: string;
+  detail?: string;
+  first: string;
+  present: boolean;
+}
+
+export interface AssetCase {
+  case: string;
+  question: string;
+  value: string;
+  relation: string;
+  detail: string;
+  at: string;
 }
 
 export interface CtiCase {
@@ -34,6 +70,7 @@ export interface CtiCase {
   conclusion_refs?: Ref[];
   agent_error?: string;
   keep?: boolean;
+  leads?: Lead[];
   trial?: string;
   trials?: { id: string; at: string; until: string; status: string; conclusion?: string; refs?: Ref[] }[];
   created: string;
@@ -473,6 +510,7 @@ export const cti = {
   feedNews: () => json<{ news: FeedNews[] }>("/feeds/news").then((v) => v.news),
   enableFeed: (key: string, enabled: boolean) => json(`/feeds/${encodeURIComponent(key)}`, "PATCH", { enabled }),
   refreshFeed: (key: string) => json(`/feeds/${encodeURIComponent(key)}/refresh`, "POST"),
+  assets: () => json<{ registered: number; hits: AssetHit[]; cases: AssetCase[] }>("/assets"),
   search: (q: string) => json<SearchResult>(`/search?q=${encodeURIComponent(q)}`),
   hunt: () => json<Hunt>("/hunt"),
   setHunt: (v: { daily?: boolean; auto?: number }) => json<Hunt>("/hunt", "PUT", v),

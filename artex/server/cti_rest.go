@@ -214,7 +214,7 @@ func ctiNews(c cti.Case, runs []cti.Run, base string) (notify.Message, bool) {
 		if p := cti.Source(s); p.Name != "" {
 			return p.Name
 		}
-		return map[string]string{cti.SourceFeeds: "公開フィードとの照合", cti.SourceYARA: "YARA照合", cti.SourceStatic: "検体の静的解析", cti.SourceGhidra: "Ghidra解析", cti.SourceCapa: "capa"}[s]
+		return map[string]string{cti.SourceFeeds: "公開フィードとの照合", cti.SourceAssets: "登録済み資産との照合", cti.SourceYARA: "YARA照合", cti.SourceStatic: "検体の静的解析", cti.SourceGhidra: "Ghidra解析", cti.SourceCapa: "capa"}[s]
 	}
 	names := func(list []string) string {
 		out := []string{}
@@ -460,7 +460,7 @@ func (r *ctiRunner) trial(ctx context.Context, c cti.Case) {
 	for _, step := range [][2]string{{"analyze", agent.CTIAnalyzeMessage}, {"verify", agent.CTIVerifyMessage}} {
 		err := r.stage(ctx, c.ID, step[0])
 		if err == nil {
-			err = r.converse(ctx, c.ID, ctiTrialPhase+step[0], step[1])
+			err = r.converse(ctx, c.ID, ctiTrialPhase+step[0], step[1], c.Budget.Turns)
 		}
 		if err != nil {
 			if ctx.Err() == nil && !errors.Is(err, cti.ErrLocked) {

@@ -35,6 +35,7 @@ type Provider struct {
 	scarce   bool     // the free allowance is too small for that
 	rate     Rate
 	quotas   []Quota
+	calls    int // what one lookup costs when it is not one per request
 	requests func(kind, value, key, extra string) []request
 }
 
@@ -50,6 +51,7 @@ type request struct {
 	follow  bool // RDAP answers with a redirect to the registry
 	timeout time.Duration
 	limit   int64 // of the answer; 0 is maxAnswer
+	once    bool  // asking again at once would not help
 }
 
 const (
@@ -125,6 +127,8 @@ var providerList = []Provider{
 		requests: func(_, v, _, _ string) []request {
 			return []request{{url: "https://crt.sh/?output=json&q=" + url.QueryEscape(v), parse: parseCrtsh, timeout: 45 * time.Second}}
 		}},
+	{Key: SourceBBOT, Name: "bbot", Kinds: []string{KindDomain}, Optional: true, rate: Rate{4, time.Minute}, quotas: []Quota{{Period: "day", N: 45}}, calls: len(ReconModules), requests: requestBBOT},
+	{Key: "ripestat", Name: "RIPEstat", Kinds: []string{KindIP}, Optional: true, pivot: true, rate: Rate{4, time.Second}, requests: requestRIPEstat},
 }
 
 var providers = func() map[string]Provider {
@@ -151,6 +155,9 @@ func CallCost(source, kind string) int {
 	if !Supports(source, kind) {
 		return 0
 	}
+	if n := providers[source].calls; n > 0 {
+		return n
+	}
 	return len(providers[source].requests(kind, "x", "", ""))
 }
 
@@ -163,6 +170,7 @@ func ImportSource(s string) bool {
 type Client struct {
 	Transport http.RoundTripper
 	Sleep     func(context.Context, time.Duration) error
+	Recon     string // socket of the container that runs bbot, "" without one
 	// Retry reserves one more call from the budget; false stops retrying.
 	Retry func() bool
 	// Before runs ahead of every request, retries included. It keeps the
@@ -292,7 +300,7 @@ func (c *Client) do(ctx context.Context, q request) (raw []byte, status int, rea
 			}
 		}
 		raw, status, retry, reason = c.once(ctx, q)
-		if reason != "rate_limit" && reason != "unavailable" && reason != "network" || attempt == 2 || retry > time.Minute {
+		if q.once || reason != "rate_limit" && reason != "unavailable" && reason != "network" || attempt == 2 || retry > time.Minute {
 			return raw, status, reason
 		}
 		if retry == 0 {
@@ -329,6 +337,11 @@ func (c *Client) once(ctx context.Context, q request) ([]byte, int, time.Duratio
 	transport := c.Transport
 	if transport == nil {
 		t := &http.Transport{DialContext: (&net.Dialer{Timeout: 10 * time.Second, Control: dialPublic}).DialContext, TLSHandshakeTimeout: 10 * time.Second, ForceAttemptHTTP2: true}
+		if req.URL.Host == ReconHost {
+			t = &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+				return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "unix", c.Recon)
+			}}
+		}
 		defer t.CloseIdleConnections()
 		transport = t
 	}
