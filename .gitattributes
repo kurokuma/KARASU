@@ -1,0 +1,2 @@
+# cmd.exeはLFの行末だと誤動作することがある
+*.cmd text eol=crlf
