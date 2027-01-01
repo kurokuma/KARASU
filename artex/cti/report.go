@@ -40,6 +40,7 @@ var reportText = map[string][2]string{
 
 	Measurement: {"許可済み実測", "Approved measurement"}, SourceStatic: {"検体の静的解析", "Static sample analysis"}, SourceGhidra: {"Ghidra解析", "Ghidra analysis"}, SourceYARA: {"YARA照合", "YARA matching"}, SourceCapa: {"capaの機能判定", "capa capabilities"}, SourceSandbox: {"サンドボックスの報告書", "Sandbox report"}, SourceDownload: {"検体の取得", "Sample download"}, SourceFeeds: {"手元のフィードとの照合", "Local feed comparison"}, SourceAssets: {"登録済み資産との照合", "Registered asset comparison"},
 	"leads": {"追跡調査", "Follow-up questions"}, LeadAnswered: {"回答あり", "Answered"}, LeadUnanswered: {"判明せず", "Not found out"},
+	LeadRejected: {"却下", "Rejected"}, "asked_by_person": {"人が追加", "asked by a person"}, "came_from": {"元の確認事項", "Came from"},
 	"attack": {"ATT&CK対応", "ATT&CK mapping"}, "attack_note": {"仮説に付けた技術。状態が「支持」でないものは確認済みではない。", "Techniques attached to hypotheses. Anything not marked as supported is unconfirmed."},
 	"unsupported_format": {"対応していない形式", "Unsupported format"}, "unsupported_archive": {"対応していない形式", "Unsupported format"},
 	"invalid_header": {"ファイルの構造を読めない", "The file structure cannot be read"}, "section_bounds": {"ファイルの構造を読めない", "The file structure cannot be read"}, "parser_error": {"ファイルの構造を読めない", "The file structure cannot be read"}, "invalid_archive": {"ファイルの構造を読めない", "The file structure cannot be read"}, "invalid_manifest": {"ファイルの構造を読めない", "The file structure cannot be read"}, "invalid_length": {"ファイルの構造を読めない", "The file structure cannot be read"}, "truncated": {"ファイルの構造を読めない", "The file structure cannot be read"},
@@ -244,9 +245,24 @@ func Markdown(d Detail, o ReportOptions) string {
 
 	if leads := d.LeadsOf(0); len(leads) > 0 && !o.Shared {
 		head("leads")
-		for _, l := range leads {
-			fmt.Fprintf(&b, "- %s — %s\n", plain(l.Question), o.t(l.Status))
+		for i, l := range leads {
+			by := ""
+			if l.Author == LeadPerson {
+				by = " (" + o.t("asked_by_person") + ")"
+			}
+			fmt.Fprintf(&b, "- Q%d: %s%s — %s\n", i+1, plain(l.Question), by, o.t(l.Status))
+			from := []string{}
+			for j, x := range leads {
+				if slices.Contains(l.From, x.ID) {
+					from = append(from, fmt.Sprintf("Q%d", j+1))
+				}
+			}
+			if len(from) > 0 {
+				fmt.Fprintf(&b, "  - %s: %s\n", o.t("came_from"), strings.Join(from, ", "))
+			}
 			switch {
+			case l.Status == LeadRejected:
+				fmt.Fprintf(&b, "  - %s: %s\n", o.t("rationale"), plain(l.Note))
 			case l.Answer == "":
 			case !intact.all(l.Refs):
 				b.WriteString("  - ⚠ " + o.t("missing_evidence") + "\n")

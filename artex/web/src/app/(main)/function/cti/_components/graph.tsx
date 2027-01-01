@@ -9,6 +9,7 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 
 import { type CaseDetail, cti, type Ref } from "../_lib/api";
 import { label, tc } from "../_lib/text";
+import { LeadGraph } from "./leads";
 import { Nothing, type OpenEvidence, Refs, State, useAction } from "./shared";
 
 interface Node {
@@ -79,6 +80,7 @@ export function Graph({
   const short = (v: string) => (v.length > 24 ? `${v.slice(0, 12)}…${v.slice(-8)}` : v);
   return (
     <div className="space-y-4">
+      <LeadGraph d={d} order={order} open={evidence} />
       <Card>
         <CardHeader>
           <CardTitle>{tc("証拠に現れた値の関連")}</CardTitle>

@@ -32,6 +32,8 @@ const LABELS: Record<string, string> = {
   plan: tc("Agentが確認事項を計画"),
   work: tc("Agentが確認事項を調査"),
   open: tc("調査中"),
+  waiting: tc("調査待ち"),
+  rejected: tc("却下"),
   answered: tc("回答あり"),
   unanswered: tc("判明せず"),
   analyze: tc("Agentが分析"),

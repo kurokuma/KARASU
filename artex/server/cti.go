@@ -38,6 +38,7 @@ type ctiRunner struct {
 	yara       sync.Mutex
 	analyzer   string   // socket of the isolated analyzer, "" without one
 	recon      string   // socket of the runner of bbot, "" without one
+	working    sync.Map // the questions that workers are on, each with what stops it
 	asking     sync.Map // lookups under way, so that two workers do not send the same one
 	feedBusy   sync.Mutex
 	feedWake   chan struct{}
@@ -134,6 +135,7 @@ func (r *ctiRunner) dispatch(ctx context.Context) {
 func newCTIRound(c *cti.Case, now time.Time) {
 	c.Round++
 	c.Status, c.Stage, c.Reason, c.AgentError = cti.StatusQueued, "", "", ""
+	c.ReturnLeads()
 	c.Calls, c.SpentSeconds, c.Loop, c.RoundStarted, c.Changed = 0, 0, 0, now, nil
 }
 
@@ -312,13 +314,8 @@ func (r *ctiRunner) stages(ctx context.Context, c cti.Case) (string, error) {
 
 	agentOK := true
 	if c.Analyze {
-		if c.Budget.Loops > 0 {
-			if err := r.stage(ctx, c.ID, "investigate"); err != nil {
-				return "", halted(err)
-			}
-			if err := r.investigate(ctx, c); err != nil {
-				return "", halted(err)
-			}
+		if err := r.investigate(ctx, c); err != nil {
+			return "", halted(err)
 		}
 		if err := r.stage(ctx, c.ID, "analyze"); err != nil {
 			return "", halted(err)
@@ -503,6 +500,15 @@ func (r *ctiRunner) lookup(ctx context.Context, id, source, kind, value string) 
 				break
 			}
 		}
+	}
+	if depth < 0 && slices.ContainsFunc(c.LeadsOf(0), func(l cti.Lead) bool {
+		return l.Author == cti.LeadPerson && l.Status != cti.LeadRejected && slices.ContainsFunc(l.Values, func(v string) bool {
+			x, err := cti.Normalize(v)
+			k, v := x.Host()
+			return err == nil && k == kind && v == t.Value
+		})
+	}) {
+		depth = 0 // a person named it, as they named the target
 	}
 	if depth < 0 {
 		return nil, errCTIScope

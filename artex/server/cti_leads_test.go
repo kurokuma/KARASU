@@ -86,7 +86,7 @@ func TestCTIPlannerAndWorkers(t *testing.T) {
 				refused[x] = true
 			}
 		}
-		lead := map[string]any{"question": "8.8.8.8は対象の専用サーバーか", "why": "共有なら関連の根拠が弱まる", "values": []string{"8.8.8.8"}}
+		lead := map[string]any{"question": "8.8.8.8は対象の専用サーバーか", "why": "共有なら関連の根拠が弱まる", "values": []string{"8.8.8.8"}, "basis": []cti.Ref{}, "from": []string{}}
 		switch role {
 		case "plan":
 			switch {
@@ -98,7 +98,7 @@ func TestCTIPlannerAndWorkers(t *testing.T) {
 				answers = body
 				return "cti_plan_leads", map[string]any{"leads": []any{}}
 			case turn == 2 && conversation == 1:
-				second := map[string]any{"question": "lead.example.netは何か", "why": "役割の判断に使う", "values": []string{"lead.example.net"}}
+				second := map[string]any{"question": "lead.example.netは何か", "why": "役割の判断に使う", "values": []string{"lead.example.net"}, "basis": []cti.Ref{}, "from": []string{}}
 				return "cti_plan_leads", map[string]any{"leads": []any{lead, second}}
 			case turn == 3 && conversation == 1: // one plan per loop
 				return "cti_plan_leads", map[string]any{"leads": []any{lead}}
@@ -177,7 +177,7 @@ func TestCTIPlannerThatDoesNothing(t *testing.T) {
 	a.act = func(role string, conversation, turn int, _ string) (string, any) {
 		switch {
 		case role == "plan" && conversation == 1 && turn == 0:
-			return "cti_plan_leads", map[string]any{"leads": []any{map[string]any{"question": "q", "why": "w", "values": []string{}}}}
+			return "cti_plan_leads", map[string]any{"leads": []any{map[string]any{"question": "q", "why": "w", "values": []string{}, "basis": []cti.Ref{}, "from": []string{}}}}
 		case role == "analyze" && turn == 0:
 			runs, _ := e.cti.store.Runs(context.Background(), id, time.Time{})
 			return "cti_conclude", map[string]any{"summary": "結論", "refs": []cti.Ref{{Run: runs[0].ID, Line: runs[0].Rows[0].Line}}}
@@ -192,5 +192,157 @@ func TestCTIPlannerThatDoesNothing(t *testing.T) {
 	d := e.wait(c.ID)
 	if d.Status != cti.StatusComplete || a.seen["plan"] != 1 || a.seen["work"] != 1 || len(d.Leads) != 1 || d.Leads[0].Status != cti.LeadUnanswered {
 		t.Fatalf("%s %s %v %+v", d.Status, d.Reason, a.seen, d.Leads)
+	}
+}
+
+// A person asks, corrects and rejects while the agents work.
+func TestCTIPersonAsks(t *testing.T) {
+	e := newCTIServer(t, func(r *http.Request) (int, string) {
+		if strings.HasPrefix(r.URL.Path, "/dns/domain/") {
+			return 200, `{"domain":"x","data":[{"subdomain":"www","type":"A","value":"8.8.4.4","last_seen":"2026-12-30T00:00:00"}]}`
+		}
+		return 200, ctiHost
+	})
+	id, ctx := "", context.Background()
+	refOf := func(query string) []cti.Ref {
+		runs, err := e.cti.store.Runs(ctx, id, time.Time{})
+		if err != nil {
+			t.Error(err)
+		}
+		for _, r := range runs {
+			if r.Query == query && len(r.Rows)+len(r.Facts) > 0 {
+				if len(r.Rows) > 0 {
+					return []cti.Ref{{Run: r.ID, Line: r.Rows[0].Line}}
+				}
+				return []cti.Ref{{Run: r.ID, Line: r.Facts[0].Line}}
+			}
+		}
+		return nil
+	}
+	leads := func() []cti.Lead {
+		c, err := e.cti.store.Case(ctx, id)
+		if err != nil {
+			t.Error(err)
+		}
+		return c.Leads
+	}
+	find := func(question string) cti.Lead {
+		for _, l := range leads() {
+			if l.Question == question {
+				return l
+			}
+		}
+		return cti.Lead{}
+	}
+	a := &ctiActors{seen: map[string]int{}}
+	reached, release := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	scope, plans := "", []string{}
+	a.act = func(role string, conversation, turn int, body string) (string, any) {
+		mine := func(q string) bool { return regexp.MustCompile(`your_lead\W+[^}]*` + q).MatchString(body) }
+		switch role {
+		case "plan":
+			if turn == 0 {
+				return "cti_get_case", map[string]any{}
+			}
+			if turn == 1 {
+				plans = append(plans, body)
+				switch len(plans) {
+				case 1:
+					return "cti_plan_leads", map[string]any{"leads": []any{map[string]any{"question": "計画役の問い", "why": "w", "values": []string{}, "basis": []cti.Ref{}, "from": []string{}}}}
+				case 3: // the evidence of the person's question raises this one
+					return "cti_plan_leads", map[string]any{"leads": []any{map[string]any{"question": "次の問い", "why": "w", "values": []string{}, "from": []string{}, "basis": refOf("person.example.net")}}}
+				}
+				return "cti_plan_leads", map[string]any{"leads": []any{}}
+			}
+		case "work":
+			switch {
+			case turn == 0:
+				return "cti_get_case", map[string]any{}
+			case mine("計画役の問い"):
+				once.Do(func() { close(reached); a.mu.Unlock(); <-release; a.mu.Lock() })
+				return "", nil
+			case mine("人の問い") && turn == 1: // in no evidence, but a person named it
+				return "cti_lookup", map[string]any{"source": "shodan", "kind": "domain", "value": "person.example.net"}
+			case mine("人の問い") && turn == 2:
+				return "cti_lookup", map[string]any{"source": "shodan", "kind": "domain", "value": "never-seen.example.net"}
+			case mine("人の問い"):
+				scope = body
+				return "cti_close_lead", map[string]any{"status": "answered", "answer": "人の問いへの答え", "refs": refOf("person.example.net")}
+			case turn == 1:
+				return "cti_close_lead", map[string]any{"status": "answered", "answer": "次の答え", "refs": refOf("person.example.net")}
+			}
+		case "analyze":
+			if turn == 0 {
+				return "cti_conclude", map[string]any{"summary": "結論", "refs": refOf("person.example.net")}
+			}
+		}
+		return "", nil
+	}
+	a.provider(e)
+	a.mu.Lock()
+	c := e.create(map[string]any{"question": "人の介入", "target": ctiTestIP, "sources": []string{"shodan"}, "analyze": true, "budget": cti.Budget{Minutes: 30, Calls: 20, Depth: 1, Turns: 10, Loops: 3}})
+	id = c.ID
+	a.mu.Unlock()
+	path := "/api/cti/cases/" + c.ID + "/leads"
+	select {
+	case <-reached:
+	case <-time.After(30 * time.Second):
+		t.Fatal("no worker")
+	}
+	// While a worker is busy: ask, correct the question, take one back, reject the one in work.
+	e.call("POST", path, map[string]any{"question": " "}, 400)
+	e.call("POST", path, map[string]any{"question": "q", "values": []string{"値ではない"}}, 400)
+	e.call("POST", path, map[string]any{"question": "q", "replaces": "missing"}, 404)
+	e.call("POST", path, map[string]any{"question": "取り消す問い"}, 201)
+	e.call("PATCH", path+"/"+find("取り消す問い").ID, map[string]any{"reject": true}, 200)
+	e.call("POST", path, map[string]any{"question": "下書き"}, 201)
+	e.call("PATCH", path+"/"+find("下書き").ID, map[string]any{"question": "人の問い", "values": []string{"hxxps://person[.]example[.]net/a"}}, 200)
+	working := find("計画役の問い").ID
+	e.call("PATCH", path+"/"+working, map[string]any{"question": "x"}, 409)
+	e.call("PATCH", path+"/"+working, map[string]any{"reject": true}, 400) // needs a reason
+	e.call("PATCH", path+"/"+working, map[string]any{"reject": true, "note": "目的と関係がない"}, 200)
+	e.call("PATCH", path+"/"+working, map[string]any{"reject": true, "note": "再度"}, 409)
+	close(release)
+
+	d := e.wait(c.ID)
+	if d.Status != cti.StatusComplete || d.Conclusion != "結論" {
+		t.Fatalf("%s %s %q", d.Status, d.Reason, d.AgentError)
+	}
+	got := map[string]cti.Lead{}
+	for _, l := range d.Leads {
+		got[l.Question] = l
+	}
+	person, next := got["人の問い"], got["次の問い"]
+	if len(d.Leads) != 3 || got["計画役の問い"].Status != cti.LeadRejected || person.Status != cti.LeadAnswered || person.Author != cti.LeadPerson || person.Loop != 2 || len(person.Runs) != 1 {
+		t.Fatalf("%+v", d.Leads)
+	}
+	if next.Loop != 3 || !slices.Equal(next.From, []string{person.ID}) {
+		t.Fatalf("the next question does not know where it came from: %+v", next)
+	}
+	if !strings.Contains(scope, "only the target and values already present") {
+		t.Fatal("a value that nobody named was looked up")
+	}
+	if len(plans) != 3 || !strings.Contains(plans[1], "目的と関係がない") {
+		t.Fatalf("%d plans; the planner must see why a question was rejected", len(plans))
+	}
+	md := string(e.call("GET", "/api/cti/cases/"+c.ID+"/report?format=md&lang=ja", nil, 200))
+	for _, want := range []string{"Q1: 計画役の問い — 却下", "理由: 目的と関係がない", "Q2: 人の問い (人が追加)", "元の確認事項: Q2"} {
+		if !strings.Contains(md, want) {
+			t.Errorf("report lacks %q:\n%s", want, md)
+		}
+	}
+
+	// On a finished case a question waits for the next round, which works on it
+	// even without a planner. A rejected answer is kept apart.
+	e.call("PATCH", path+"/"+person.ID, map[string]any{"reject": true, "note": "根拠が足りない"}, 200)
+	e.call("POST", path, map[string]any{"question": "人の問い 2", "values": []string{"person.example.net"}, "replaces": person.ID}, 201)
+	e.call("PATCH", "/api/cti/cases/"+c.ID, map[string]any{"loops": 0}, 200)
+	if l := find("人の問い 2"); l.Status != cti.LeadWaiting || !slices.Equal(l.From, []string{person.ID}) {
+		t.Fatalf("%+v", l)
+	}
+	e.call("POST", "/api/cti/cases/"+c.ID+"/action", map[string]any{"action": "rerun"}, 200)
+	if d = e.wait(c.ID); len(d.LeadsOf(0)) != 1 || d.LeadsOf(0)[0].Status != cti.LeadAnswered || len(plans) != 3 {
+		t.Fatalf("%d plans, %+v", len(plans), d.LeadsOf(0))
 	}
 }

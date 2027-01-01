@@ -85,6 +85,8 @@ func (s *Server) registerCTIRoutes(mux *apiMux) {
 	on("POST /api/cti/cases/{id}/imports", (*ctiRunner).importFile)
 	on("POST /api/cti/cases/{id}/samples", (*ctiRunner).uploadSample)
 	on("POST /api/cti/cases/{id}/findings", (*ctiRunner).postFinding)
+	on("POST /api/cti/cases/{id}/leads", (*ctiRunner).postLead)
+	on("PATCH /api/cti/cases/{id}/leads/{lead}", (*ctiRunner).patchLead)
 	on("POST /api/cti/cases/{id}/reviews", (*ctiRunner).postReview)
 	on("GET /api/cti/cases/{id}/runs/{run}", (*ctiRunner).getRun)
 	on("GET /api/cti/cases/{id}/runs/{run}/original", (*ctiRunner).getOriginal)

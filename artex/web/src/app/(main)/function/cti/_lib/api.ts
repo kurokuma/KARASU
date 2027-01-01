@@ -10,6 +10,7 @@ export interface Budget {
 
 export interface Lead {
   id: string;
+  author?: string;
   round: number;
   loop: number;
   question: string;
@@ -18,6 +19,10 @@ export interface Lead {
   status: string;
   answer?: string;
   refs: Ref[];
+  from?: string[];
+  basis?: Ref[];
+  runs?: string[];
+  note?: string;
 }
 
 export interface AssetHit {
@@ -551,6 +556,8 @@ export const cti = {
     }>(at(id, "/imports"), "POST", f),
   sample: (id: string, f: FormData) => json<{ added: boolean }>(at(id, "/samples"), "POST", f),
   finding: (id: string, v: object) => json<Finding>(at(id, "/findings"), "POST", v),
+  askLead: (id: string, v: object) => json<Lead>(at(id, "/leads"), "POST", v),
+  patchLead: (id: string, lead: string, v: object) => json(at(id, `/leads/${lead}`), "PATCH", v),
   review: (id: string, v: object) => json(at(id, "/reviews"), "POST", v),
   run: (id: string, run: string, offset: number) =>
     json<{ run: Run; row_count: number; fact_count: number; page: number }>(at(id, `/runs/${run}?offset=${offset}`)),

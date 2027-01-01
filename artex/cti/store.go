@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"sort"
 	"strings"
@@ -397,10 +398,20 @@ func (s Store) AddFinding(ctx context.Context, caseID string, f Finding) (Findin
 }
 
 // checkRefs accepts only lines that exist in an intact original of the case.
+// RefError names the quoted line that does not exist, so that an agent can
+// correct it instead of trying one quote after the other.
+type RefError struct{ Ref Ref }
+
+func (e RefError) Error() string {
+	return fmt.Sprintf("no line %d in run %.64q of this case", e.Ref.Line, e.Ref.Run)
+}
+
+func (RefError) Unwrap() error { return ErrInvalid }
+
 func checkRefs(ctx context.Context, q querier, caseID string, refs []Ref) error {
 	for _, r := range refs {
 		if !ValidID(r.Run) {
-			return ErrInvalid
+			return RefError{r}
 		}
 		var ok bool
 		if err := q.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM cti.runs r JOIN cti.evidence e USING(sha) WHERE r.id=$1 AND r.case_id=$2 AND e.sha=encode(sha256(e.raw),'hex')
@@ -408,7 +419,7 @@ AND (EXISTS(SELECT FROM cti.observations o WHERE o.run_id=r.id AND o.line=$3) OR
 			return err
 		}
 		if !ok {
-			return ErrInvalid
+			return RefError{r}
 		}
 	}
 	return nil
