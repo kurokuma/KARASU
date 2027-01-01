@@ -72,6 +72,7 @@ export interface CtiCase {
   last_change?: string;
   conclusion?: string;
   concluded_round?: number;
+  concluded_at?: string;
   conclusion_refs?: Ref[];
   agent_error?: string;
   keep?: boolean;

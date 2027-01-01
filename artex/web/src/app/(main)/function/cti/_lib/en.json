@@ -674,5 +674,10 @@
   "目的": "Goal",
   "探索の流れ": "Course of the investigation",
   "実線は、どの答えから次の確認事項が生まれたかを示します。点線は、結論が同じ証拠を引用していることを示し、答えが正しいことの証明ではありません。": "Solid lines show which answer led to which question. Dashed lines show that the conclusion cites the same evidence; they do not prove an answer.",
-  "この確認事項のために集めた証拠": "Evidence collected for this question"
+  "この確認事項のために集めた証拠": "Evidence collected for this question",
+  "すべての案件": "All cases",
+  "脅威インテリジェンスの状態を取得できません": "Threat intelligence status is unavailable",
+  "調査中の案件": "Cases in progress",
+  "調査中の案件はありません": "No case is in progress",
+  "新しい結論": "Latest conclusions"
 }

@@ -29,6 +29,7 @@ import type { Activity } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { useActiveCompany } from "@/stores/company/company-store";
 
+import { CtiDashboardCard } from "../function/cti/_components/dashboard-card";
 import { dashboardPageReducer, initialDashboardPageState } from "./_state/dashboard-page.reducer";
 
 // ── chart constants ───────────────────────────────────────────────────────────
@@ -574,6 +575,8 @@ export default function DashboardPage() {
           </CardContent>
         </Card>
       </div>
+
+      <CtiDashboardCard />
 
       {/* ── Row 2: LLM token usage ── */}
       <Card className="p-4">
